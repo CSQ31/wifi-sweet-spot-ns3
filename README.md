@@ -16,104 +16,115 @@ Author's self-archive version: https://github.com/wifi-sweet-spot/ns3/blob/main/
 
 ## Content of the repository
 
-The `cc` folder contains the ns3 script. It has been run with ns3-30.1 (https://www.nsnam.org/releases/ns-3-30/).
-
-`wifi-central-controlled-aggregation_v199.cc` is the main ns3 file used for the paper.
-
-`wifi-central-controlled-aggregation_v215.cc` has also been used.
-
-In addition, for some tests, these other versions with other coefficients have been employed:
 ```
-wifi-central-controlled-aggregation_v199b11.cc 
-wifi-central-controlled-aggregation_v199b12.cc
-wifi-central-controlled-aggregation_v199b13.cc
-wifi-central-controlled-aggregation_v199b14.cc
-wifi-central-controlled-aggregation_v199b15.cc
-wifi-central-controlled-aggregation_v199b16.cc
+CMakeLists.txt        builds every cc/*.cc as a program, linked with lib/*.cc
+cc/
+  sweet-spot-paper.cc the experiments of the paper (refactored v199)
+lib/                  reusable modules (no main)
+  ampdu-controller        A-MPDU algorithms: noagg, always, m1, m2 (pure logic)
+  ampdu-actuator          sets <AC>_MaxAmpduSize of a node (fails if nothing matched)
+  association-tracker     STA -> AP association, handoff by channel switch
+  flow-kpi-monitor        per-interval delay/jitter/throughput of each flow (FlowMonitor)
+  central-aggregation-manager  every interval: KPIs -> controller of each AP -> actuator
+  result-writer           <name>_<surname>_flows.txt and <name>_average.txt
+fig2.sh, plot_fig2.py experiment A: Fig. 2 of the paper
+run.sh                smoke test (4 APs, 10 s)
+legacy/               original programs and scripts, not built (see legacy/README.md)
 ```
 
-The `sh` folder contains the files used for obtaining each of the figures presented in the paper.
+The original programs (v199, v199b, v199b11-b16, v215; ns-3.48 port) are in
+`legacy/cc/`; their ns-3.30 versions are in the git history.
+`cc/sweet-spot-paper.cc` keeps only what the paper uses
+(802.11ac, SpectrumWifiPhy, topology 2, no video). It creates the ns-3 objects
+in the same order as v199, so for the same `RngRun` it writes exactly the same
+`_KPIs.txt`, `_AMPDUvalues.txt`, `_flows.txt` and `_average.txt` files as v199
+(checked with `legacy/verify.sh` for noagg, always, m1 and m2).
 
-- Figure 1 was obtained with `test451.sh`, 1 user, seed 2.
+### A-MPDU algorithms (`--algo`)
 
-- Figure 2a) was obtained with `test451.sh`, 1 user seed 2.
+| `--algo` | Paper | v199 parameters |
+|---|---|---|
+| `noagg` | No aggregation | `--rateAPsWithAMPDUenabled=0.0` |
+| `always` | Aggregation always active | `--rateAPsWithAMPDUenabled=1.0 --aggregationDynamicAlgorithm=0` |
+| `m1` | Method #1: linear decrease (10 x `stepAdjustAmpdu`), linear increase (`stepAdjustAmpdu`) | `--aggregationDynamicAlgorithm=1 --methodAdjustAmpdu=0` |
+| `m2` | Method #2: x `m2Decrease` at or above the budget, x `m2Increase` below | `--aggregationDynamicAlgorithm=1 --methodAdjustAmpdu=3` |
 
-- Figure 2b) was obtained with `test452.sh`, 1 user seed 2.
+Defaults: `--m2Increase=2.0 --m2Decrease=0.618` (v199). Note that the paper's
+Fig. 4-7 curve of Method #2 (`test521.sh`) used v199b11, i.e. `--m2Increase=1.618`.
 
-- Figure 2c) was obtained with `test453.sh`, 1 user seed 2.
+Other options of the controller: `--latencyBudget` (s), `--stepAdjustAmpdu`
+(bytes), `--maxAmpduSize`, `--timeMonitorKPIs` (control interval, s) and
+`--controlStas` (also apply the AP's size to its non-VoIP STAs, default 1 as
+v199). New algorithms implement `AmpduController` in `lib/ampdu-controller.h`
+and are added to `CreateController()`.
 
-- Figure 3 was obtained with `test453.sh`, 1 user seed 2.
+### Figures of the paper
 
-- Figures 4 to 7 were obtained with the next scripts:
+The scripts in `legacy/sh/` use 16 APs and 60 s (1 AP and 180 s for Fig. 1-3),
+N TCP download users and as many VoIP upload users (N up to 20), and several
+seeds (see each script). Their algorithm options map to `sweet-spot-paper` as
+follows:
 
-`test411.sh`. No aggregation (1). Version 199
+| Script | Figure | `sweet-spot-paper` |
+|---|---|---|
+| `test411.sh` | 4-7, no aggregation | `--algo=noagg` |
+| `test412.sh` | 4-7, aggregation always active | `--algo=always` |
+| `test414.sh` | 4-7, disable algorithm | not ported |
+| `test431.sh` | 4-7 and 8, Method #1 | `--algo=m1 --stepAdjustAmpdu=3000` |
+| `test481.sh`-`test484.sh` | 8, Method #1 steps | `--algo=m1 --stepAdjustAmpdu=1000 / 5000 / 10000 / 15000` |
+| `test521.sh` | 4-7 and 9, Method #2 | `--algo=m2 --m2Increase=1.618 --m2Decrease=0.618` |
+| `test522.sh` | 9 | `--algo=m2 --m2Increase=2.618 --m2Decrease=0.618` |
+| `test523.sh` | 9 | `--algo=m2 --m2Increase=1.618 --m2Decrease=0.381` |
+| `test524.sh` | 9 | `--algo=m2 --m2Increase=2.618 --m2Decrease=0.381` |
+| `test525.sh` | 9 | `--algo=m2 --m2Increase=1.618 --m2Decrease=0.236` |
+| `test526.sh` | 9 | `--algo=m2 --m2Increase=2.618 --m2Decrease=0.236` |
+| `test433.sh` | - | `--algo=m2` (v199 factors 2 / 0.618) |
+| `test432.sh`, `test434.sh` | 4-7, Methods #3, #4 | not ported |
+| `test451/452/453` | 1-3 | `fig2.sh` |
 
-`test412.sh`. Aggregation always active (2). Version 199
-
-`test414.sh`. Disable algorithm (3). Version 199
-
-`test431.sh`. Method #1: linear decrease, linear increase (4). Version 199
-
-`test521.sh`. Method #2: geometric decrease, geometric increase (5). Version 199b11
-
-`test432.sh`. Method #3: drastic reduction to minimum, linear increase (6). Versiion 199
-
-`test434.sh`. Method #4: linear decrease, drastic increase to maximum (7). Version 215
-
-
-- Figure 8 (method #1) was obtained with the next scripts:
-
-`test481`, `test431`, `test482`, `test483`, `test484`.
-
-- Figure 9 (method #2) was obtained with the next scripts
-
-`test521.sh` (Version 199b11), `test522.sh` (Version 199b12), `test523.sh` (Version 199b13), `test524.sh` (Version 199b14), `test525.sh` (Version 199b15), `test526.sh` (Version 199b16), 
+v199 options that no longer exist: `wifiModel`, `version80211`,
+`errorRateModel`, `topology`, `enablePcap`, `generateHistograms`,
+`numberVideoDownload`, `aggregationDisableAlgorithm`, `rateAPsWithAMPDUenabled`,
+`aggregationDynamicAlgorithm`, `methodAdjustAmpdu` (and the v215 dual-band
+options).
 
 ## How to use it
 
-- Download ns3.
+Inside the ns-3.49 container, from the ns-3 root:
 
-- Put the `.cc` file in the `ns-3.30.1/scratch` directory.
+```bash
+./ns3 run "sweet-spot-paper --help"
+bash scratch/wifi-sweet-spot/run.sh    # smoke test
+bash scratch/wifi-sweet-spot/fig2.sh   # Fig. 2 (3 runs of 180 s) and its plot
+```
 
-- Put a `.sh` file in the `ns-3.30.1` directory.
-
-- Run a `.sh` file. (You may need to adjust the name of the `.cc` file in the `.sh` script).
+Output files are written to the current directory (the ns-3 root):
+`<name>_<surname>_KPIs.txt`, `_AMPDUvalues.txt`, `_positions.txt`,
+`_flows.txt` (appended) and `<name>_average.txt` (appended, one line per run).
 
 ## Ported to ns-3.48
 
-The scripts in `cc/` have been ported from ns-3.30.1 to ns-3.48 (the original
-ns-3.30 versions are in the git history). Changes:
+The original programs were ported from ns-3.30.1 to ns-3.48 before the
+refactoring (the ns-3.30 versions are in the git history). Changes:
 
 | ns-3.30.1 | ns-3.48 |
 |---|---|
 | `YansWifiPhyHelper::Default ()`, `SpectrumWifiPhyHelper::Default ()` | plain constructors |
 | `WIFI_PHY_STANDARD_80211n_5GHZ` / `_2_4GHZ` / `80211ac` / `80211g` / `80211a` | `WIFI_STANDARD_80211n` / `80211ac` / `80211g` / `80211a`; the band is now given by the channel |
-| PHY attributes `ChannelNumber`, `ChannelWidth` (now read-only) and `WifiPhy::SetChannelNumber ()` (removed) | `ChannelSettings` attribute, built by the helper `ChannelSettingsStr ()` (channels 1-14 -> 2.4 GHz / 20 MHz; others -> 5 GHz / `--channelWidth`) |
+| PHY attributes `ChannelNumber`, `ChannelWidth` (now read-only) and `WifiPhy::SetChannelNumber ()` (removed) | `ChannelSettings` attribute, built by `ChannelSettingsStr ()` (channels 1-14 -> 2.4 GHz / 20 MHz; others -> 5 GHz / `--channelWidth`) |
 | PHY attribute `ShortGuardEnabled` | removed (short GI is disabled by default) |
 | `ns3::WifiPhy::EnergyDetectionThreshold` | `ns3::WifiPhy::RxSensitivity` |
 | Config paths with `$ns3::RegularWifiMac/` | removed from the path (`.../Mac/BE_MaxAmpduSize`, `.../Mac/$ns3::StaWifiMac/Assoc`) |
 | `TcpWestwood` + `ProtocolType=WESTWOODPLUS` | `TcpWestwoodPlus` |
 | `Ptr == 0`, `isnan` | `Ptr == nullptr`, `std::isnan` |
-| `InetSocketAddress::SetTos ()` (removed) | `Tos` attribute of the client application (`UdpClient`, `BulkSend`, `UdpTraceClient`) |
-| `UdpTraceClientHelper (socketAddress, port, "")` | `UdpTraceClientHelper (socketAddress, "")` (the 3-argument form now aborts if given a socket address) |
+| `InetSocketAddress::SetTos ()` (removed) | `Tos` attribute of the client application (`UdpClient`, `BulkSend`) |
 | VLA `FlowStatistics x[n]` passed to `Simulator::Schedule` | `static_cast<FlowStatistics*> (x)` |
-| STA->AP matching with a hard-coded `"02-06-" << mac` prefix | `Address (mac)`, the same format used for the AP records (the `Address` type id of `Mac48Address` is 01 in ns-3.48, so the hard-coded prefix never matched: no STA was ever found under its AP and the algorithms saw a VoIP latency of 0) |
-| (v215) `WifiPhyStandard`-based band detection | `getWirelessBandOfVersion ()`, based on the version string |
+| STA->AP matching with a hard-coded `"02-06-" << mac` prefix | `Address (mac)` (the `Address` type id of `Mac48Address` is 01 in ns-3.48, so the hard-coded prefix never matched: no STA was ever found under its AP and the algorithms saw a VoIP latency of 0). `lib/` compares `Mac48Address` values directly. |
 
-Important: with `$ns3::RegularWifiMac` in the path, `Config::Set` in ns-3.48
-matches no object and silently does nothing, i.e. the dynamic A-MPDU algorithm
-would have no effect. `ModifyAmpdu ()` now uses `Config::SetFailSafe` and aborts
-if the path matches nothing.
-
-`CMakeLists.txt` builds every `cc/*.cc` as a separate program. The `sh/` scripts
-now call `./ns3 run` and can be launched from any directory (they `cd` to the
-ns-3 root, where the output files are written).
-
-```bash
-./ns3 configure --build-profile=optimized
-./ns3 build
-bash scratch/wifi-sweet-spot/sh/test431.sh
-```
+Important: with `$ns3::RegularWifiMac` in the path, `Config::Set` matched no
+object and silently did nothing, i.e. the dynamic A-MPDU algorithm had no
+effect. `lib/ampdu-actuator.cc` uses `Config::SetFailSafe` and aborts if the
+path matches nothing.
 
 Note: the PHY/MAC models changed between ns-3.30 and ns-3.48, so the results
 are expected to follow the same trends as the paper, not to be identical.
