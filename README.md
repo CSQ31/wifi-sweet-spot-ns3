@@ -22,21 +22,29 @@ Author's self-archive version: https://github.com/wifi-sweet-spot/ns3/blob/main/
 ```
 CMakeLists.txt        builds every cc/*.cc as a program, linked with lib/*.cc
 cc/
-  sweet-spot-paper.cc the experiments of the paper (refactored v199)
+  sweet-spot-paper.cc         the experiments of the paper (refactored v199)
+  wifi-realistic-scenarios.cc life-like scenarios (s1, s2a, s2b, s3, s4)
 lib/                  reusable modules (no main)
-  ampdu-controller        A-MPDU algorithms: noagg, always, m1, m2 (pure logic)
-  ampdu-actuator          sets <AC>_MaxAmpduSize of a node (fails if nothing matched)
-  association-tracker     STA -> AP association, handoff by channel switch
-  flow-kpi-monitor        per-interval delay/jitter/throughput of each flow (FlowMonitor)
-  central-aggregation-manager  every interval: KPIs -> controller of each AP -> actuator
-  result-writer           <name>_<surname>_flows.txt and <name>_average.txt
+  ampdu-controller            A-MPDU algorithms: noagg, always, m1, m2 (pure logic)
+  ampdu-actuator              sets <AC>_MaxAmpduSize of a node (fails if nothing matched)
+  association-tracker         STA -> AP association, multi-flow flags, handoff by channel switch
+  flow-kpi-monitor            per-interval delay/jitter/throughput of each flow (FlowMonitor)
+  central-aggregation-manager every interval: KPIs -> controller of each AP -> actuator
+  packet-latency-recorder     per-packet app-layer latency CSV via RxWithSeqTsSize
+  result-writer               <name>_<surname>_flows.txt and <name>_average.txt
 sh/
   exp1.sh             experiment A: Fig. 2 of the paper (plotted by plot_fig2.py;
                       several seeds averaged by summarize_fig2.py)
   exp2.sh             experiment B: Fig. 4-9, one test of legacy/sh/ per argument
+                      (plotted by plot_exp2.py)
+  exp_realistic.sh    realistic scenarios runner (s1, s2a, s2b, s3, s4; plotted by
+                      plot_realistic.py)
 docs/
   PAPER_TESTS.md      each test of the paper and how to run it (Traditional Chinese)
   reproduce_report.md report of the ns-3.48 port and of Fig. 2 (Traditional Chinese)
+  experiment_design.md experiment specification for Phase 1 & Phase 2 (Traditional Chinese)
+  TEAM_GUIDE.md       5-person execution & result merging guide (Traditional Chinese)
+  AGENT_GUIDE.md      instructions for teammates' AI coding agents (Traditional Chinese)
 run.sh                smoke test (4 APs, 10 s)
 legacy/               original programs and scripts, not built (see legacy/README.md)
 ```
@@ -83,21 +91,33 @@ options).
 
 ## How to use it
 
-Inside the ns-3.49 container, from the ns-3 root:
+From the ns-3 root (native ns-3.48/3.49 or inside the Docker container):
 
 ```bash
 ./ns3 run "sweet-spot-paper --help"
-bash scratch/wifi-sweet-spot/run.sh    # smoke test
-bash scratch/wifi-sweet-spot/sh/exp1.sh               # Fig. 2 (3 runs of 180 s) and its plot
-bash scratch/wifi-sweet-spot/sh/exp2.sh test431 test521   # Fig. 4-9 runs (hours)
-USERS=2 SEEDS=1 bash scratch/wifi-sweet-spot/sh/exp2.sh test431   # a single run
+bash scratch/wifi-sweet-spot/run.sh                           # smoke test
+bash scratch/wifi-sweet-spot/sh/exp1.sh                       # Fig. 2 (3 runs of 180 s) and plot
+bash scratch/wifi-sweet-spot/sh/exp2.sh test431 test521       # Fig. 4-9 runs
+USERS=2 SEEDS=1 bash scratch/wifi-sweet-spot/sh/exp2.sh test431
+
+# Realistic scenarios (s1, s2a, s2b, s3, s4)
+./ns3 run "wifi-realistic-scenarios --help"
+bash scratch/wifi-sweet-spot/sh/exp_realistic.sh s1 s4        # run selected scenarios
+PILOT=1 SEEDS=1 bash scratch/wifi-sweet-spot/sh/exp_realistic.sh all
+
+# Aggregate & plot (outputs to out/wifi-sweet-spot/figures/)
+python3 scratch/wifi-sweet-spot/plot_exp2.py
+python3 scratch/wifi-sweet-spot/plot_realistic.py
 ```
 
-The program writes its output files to the current directory:
-`<name>_<surname>_KPIs.txt`, `_AMPDUvalues.txt`, `_positions.txt`,
-`_flows.txt` (appended) and `<name>_average.txt` (appended, one line per run).
-The scripts run it in `out/wifi-sweet-spot/<exp1|exp2|smoke|verify>/` under
-the ns-3 root (`./ns3 run --cwd`).
+`sweet-spot-paper` writes `<name>_<surname>_KPIs.txt`, `_AMPDUvalues.txt`,
+`_positions.txt`, `_flows.txt` (appended) and `<name>_average.txt` (appended)
+to `out/wifi-sweet-spot/<exp1|exp2|smoke|verify>/`.
+`wifi-realistic-scenarios` writes independent per-run `_summary.json`,
+`_packets.csv`, `_ampdu.txt`, `_chunks.csv` and `_handoffs.csv` files to
+`out/wifi-sweet-spot/realistic/<scenario>/`.
+See [TEAM_GUIDE.md](docs/TEAM_GUIDE.md) and [experiment_design.md](docs/experiment_design.md)
+for the full experiment specification and 5-person execution workflow.
 
 ## Ported to ns-3.48
 

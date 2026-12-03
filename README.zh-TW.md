@@ -23,21 +23,28 @@ https://ieeexplore.ieee.org/document/9291427
 ```
 CMakeLists.txt        把每個 cc/*.cc 編成一個程式，並連結 lib/*.cc
 cc/
-  sweet-spot-paper.cc 論文的實驗（由 v199 重構而來）
+  sweet-spot-paper.cc         論文的實驗（由 v199 重構而來）
+  wifi-realistic-scenarios.cc 生活化泛用場景（s1、s2a、s2b、s3、s4）
 lib/                  可重用的模組（沒有 main）
-  ampdu-controller        A-MPDU 演算法：noagg、always、m1、m2（純演算法邏輯）
-  ampdu-actuator          設定節點的 <AC>_MaxAmpduSize（路徑比對不到物件就中止）
-  association-tracker     STA 與 AP 的關聯狀態，以及切換頻道的換手機制
-  flow-kpi-monitor        每個 flow 每個區間的延遲、jitter、吞吐量（FlowMonitor）
-  central-aggregation-manager  每個區間：KPI -> 各 AP 的演算法 -> 套用 A-MPDU
-  result-writer           <name>_<surname>_flows.txt 和 <name>_average.txt
+  ampdu-controller            A-MPDU 演算法：noagg、always、m1、m2（純演算法邏輯）
+  ampdu-actuator              設定節點的 <AC>_MaxAmpduSize（路徑比對不到物件就中止）
+  association-tracker         STA 與 AP 的關聯狀態、多工流量旗標，以及換手機制
+  flow-kpi-monitor            每個 flow 每個區間的延遲、jitter、吞吐量（FlowMonitor）
+  central-aggregation-manager 每個區間：KPI -> 各 AP 的演算法 -> 套用 A-MPDU
+  packet-latency-recorder     透過 RxWithSeqTsSize 記錄 App 層逐封包延遲 CSV
+  result-writer               <name>_<surname>_flows.txt 和 <name>_average.txt
 sh/
   exp1.sh             實驗 A：論文的 Fig. 2（用 plot_fig2.py 畫圖；
                       多個 seed 時由 summarize_fig2.py 取平均）
   exp2.sh             實驗 B：Fig. 4-9，每個參數對應 legacy/sh/ 的一個 test
+                      （用 plot_exp2.py 彙整與畫圖）
+  exp_realistic.sh    生活化場景批次腳本（s1、s2a、s2b、s3、s4；用 plot_realistic.py 畫圖）
 docs/
   PAPER_TESTS.md      論文每個 test 的對照和執行方式
   reproduce_report.md 移植到 ns-3.48 和重現 Fig. 2 的報告
+  experiment_design.md 實驗設計與規格說明書
+  TEAM_GUIDE.md       5 人分工執行與結果統整指南
+  AGENT_GUIDE.md      給組員 AI Agent 閱讀的工作守則
 run.sh                smoke test（4 個 AP、10 秒）
 legacy/               原始程式和腳本，不編譯（見 legacy/README.md）
 ```
@@ -84,21 +91,33 @@ v199 有、但新程式已經沒有的參數：`wifiModel`、`version80211`、
 
 ## 使用方式
 
-在 ns-3.49 容器裡，從 ns-3 根目錄執行：
+從 ns-3 根目錄執行（本機 ns-3.48/3.49 或 Docker 容器內皆可）：
 
 ```bash
 ./ns3 run "sweet-spot-paper --help"
-bash scratch/wifi-sweet-spot/run.sh    # smoke test
-bash scratch/wifi-sweet-spot/sh/exp1.sh               # Fig. 2（3 次 180 秒的模擬）並畫圖
-bash scratch/wifi-sweet-spot/sh/exp2.sh test431 test521   # Fig. 4-9 的模擬（要數小時）
-USERS=2 SEEDS=1 bash scratch/wifi-sweet-spot/sh/exp2.sh test431   # 只跑一次
+bash scratch/wifi-sweet-spot/run.sh                            # smoke test
+bash scratch/wifi-sweet-spot/sh/exp1.sh                        # Fig. 2（3 次 180 秒的模擬）並畫圖
+bash scratch/wifi-sweet-spot/sh/exp2.sh test431 test521        # Fig. 4-9 的模擬
+USERS=2 SEEDS=1 bash scratch/wifi-sweet-spot/sh/exp2.sh test431
+
+# 生活化泛用場景（s1、s2a、s2b、s3、s4）
+./ns3 run "wifi-realistic-scenarios --help"
+bash scratch/wifi-sweet-spot/sh/exp_realistic.sh s1 s4         # 跑指定場景
+PILOT=1 SEEDS=1 bash scratch/wifi-sweet-spot/sh/exp_realistic.sh all
+
+# 彙整與畫圖（輸出到 out/wifi-sweet-spot/figures/）
+python3 scratch/wifi-sweet-spot/plot_exp2.py
+python3 scratch/wifi-sweet-spot/plot_realistic.py
 ```
 
-程式把輸出檔寫在目前的目錄：
-`<name>_<surname>_KPIs.txt`、`_AMPDUvalues.txt`、`_positions.txt`、
-`_flows.txt`（追加寫入），以及 `<name>_average.txt`（追加寫入，每次執行一行）。
-各腳本會在 ns-3 根目錄下的 `out/wifi-sweet-spot/<exp1|exp2|smoke|verify>/`
-執行程式（`./ns3 run --cwd`）。
+`sweet-spot-paper` 的輸出寫在 `out/wifi-sweet-spot/<exp1|exp2|smoke|verify>/`
+（含 `<name>_<surname>_KPIs.txt`、`_AMPDUvalues.txt`、`_positions.txt`、`_flows.txt`、
+`<name>_average.txt`）。
+`wifi-realistic-scenarios` 採一 run 一檔，將 `_summary.json`、`_packets.csv`、
+`_ampdu.txt`、`_chunks.csv`、`_handoffs.csv` 寫入
+`out/wifi-sweet-spot/realistic/<scenario>/`。
+完整的實驗規格與 5 人分工步驟見 [experiment_design.md](docs/experiment_design.md) 與
+[TEAM_GUIDE.md](docs/TEAM_GUIDE.md)。
 
 ## 移植到 ns-3.48
 
