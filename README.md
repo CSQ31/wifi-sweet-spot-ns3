@@ -1,4 +1,7 @@
 # wifi-sweet-spot ns3
+
+English | [繁體中文](README.zh-TW.md)
+
 ns3 scripts for simulating scenarios in which dynamic 802.11 frame aggregation is studied.
 
 A previous version of this study can be found here: https://github.com/Wi5/ns3_802.11_frame_aggregation
