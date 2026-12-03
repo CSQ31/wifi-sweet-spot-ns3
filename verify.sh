@@ -15,7 +15,7 @@ OUT=$ROOT/scratch/wifi-sweet-spot/verify
 OLD=wifi-central-controlled-aggregation_v199
 NEW=sweet-spot-paper
 
-./ns3 build "scratch_wifi-sweet-spot_cc_${OLD}" "scratch_wifi-sweet-spot_cc_${NEW}" || exit 1
+./ns3 build "scratch/wifi-sweet-spot/cc/${OLD}.cc" "scratch/wifi-sweet-spot/cc/${NEW}.cc" || exit 1
 rm -rf "$OUT"
 
 COMMON=(
