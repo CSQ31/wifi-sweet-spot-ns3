@@ -11,7 +11,8 @@
 #   SEEDS  RngRun values        (default: as the original script)
 #   JOBS   runs in parallel     (default: 4)
 #
-# Outputs, in the ns-3 root, named as in the original scripts:
+# Outputs, in out/wifi-sweet-spot/exp2/ under the ns-3 root, named as in the
+# original scripts:
 #   <test>_average.txt                          one line per run
 #   <test>_TcpDownUsers-<N>_seed-<S>_*.txt      per-run files
 #   <test>_logs/                                console output of each run
@@ -20,6 +21,7 @@
 SCRIPT=$(realpath "$0")
 cd "$(dirname "$SCRIPT")/../../.." || exit 1
 JOBS=${JOBS:-4}
+OUT=$(pwd)/out/wifi-sweet-spot/exp2
 
 # preset <test>: sets ALGO, DEFAULT_USERS, DEFAULT_SEEDS
 preset() {
@@ -61,13 +63,13 @@ COMMON="--simulationTime=60 --numberVoIPdownload=0 --numberTCPupload=0
   --timeMonitorKPIs=0.25 --latencyBudget=0.004"
 COMMON=$(echo $COMMON) # one line
 
-[ $# -eq 0 ] && { sed -n '2,19p' "$SCRIPT" | sed 's/^# \{0,1\}//'; exit 1; }
+[ $# -eq 0 ] && { sed -n '2,20p' "$SCRIPT" | sed 's/^# \{0,1\}//'; exit 1; }
 
 # check every test and the existing outputs before starting anything
 for test in "$@"; do
   preset "$test" || exit 1
-  if [ -e "${test}_average.txt" ]; then
-    echo "${test}_average.txt already exists and would be appended to: move or delete ${test}_* first"
+  if [ -e "$OUT/${test}_average.txt" ]; then
+    echo "$OUT/${test}_average.txt already exists and would be appended to: move or delete $OUT/${test}_* first"
     exit 1
   fi
 done
@@ -77,7 +79,7 @@ done
 # one line per run: <test> <N> <seed> <algorithm options>
 for test in "$@"; do
   preset "$test"
-  mkdir -p "${test}_logs"
+  mkdir -p "$OUT/${test}_logs"
   for n in ${USERS:-$DEFAULT_USERS}; do
     for seed in ${SEEDS:-$DEFAULT_SEEDS}; do
       echo "$test $n $seed $ALGO"
@@ -91,16 +93,16 @@ echo "$TOTAL runs, $JOBS in parallel, started $(date +%T)"
 run_one() {
   local test=$1 n=$2 seed=$3; shift 3
   local surname="TcpDownUsers-${n}_seed-${seed}"
-  if NS_GLOBAL_VALUE="RngRun=$seed" ./ns3 run --no-build \
+  if NS_GLOBAL_VALUE="RngRun=$seed" ./ns3 run --no-build --cwd "$OUT" \
        "sweet-spot-paper $COMMON $* --numberVoIPupload=$n --numberTCPdownload=$n --outputFileName=$test --outputFileSurname=$surname" \
-       > "${test}_logs/${surname}.log" 2>&1; then
+       > "$OUT/${test}_logs/${surname}.log" 2>&1; then
     echo "$(date +%T) done   $test N=$n seed=$seed"
   else
-    echo "$(date +%T) FAILED $test N=$n seed=$seed (see ${test}_logs/${surname}.log)"
+    echo "$(date +%T) FAILED $test N=$n seed=$seed (see $OUT/${test}_logs/${surname}.log)"
   fi
 }
 export -f run_one
-export COMMON
+export COMMON OUT
 
 xargs -P "$JOBS" -L 1 bash -c 'run_one "$@"' _ < /tmp/exp2_runs.$$
 rm -f /tmp/exp2_runs.$$

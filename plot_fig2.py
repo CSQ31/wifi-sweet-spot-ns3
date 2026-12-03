@@ -2,14 +2,14 @@
 """Plot Fig. 2 of the paper (TCP throughput and UDP delay vs. time) from the
 outputs of sh/exp1.sh, in the same style as the original figure.
 
-Reads (from the ns-3 root directory):
+Reads (from out/wifi-sweet-spot/exp1/ under the ns-3 root):
   fig2{a,b,c}_seed-2_KPIs.txt        per-interval KPIs of every flow
   fig2c_seed-2_AMPDUvalues.txt       A-MPDU size set by the dynamic algorithm
 Writes:
   scratch/wifi-sweet-spot/fig2.png         panels (a), (b), (c) as in the paper
   scratch/wifi-sweet-spot/fig2c_ampdu.png  A-MPDU size of the AP in (c) (not in the paper)
 
-Run from the ns-3 root:
+Run from the ns-3 root (paths do not depend on the current directory):
   uv run --project scratch/lab python scratch/wifi-sweet-spot/plot_fig2.py
 """
 from pathlib import Path
@@ -29,12 +29,13 @@ DELAY_YMAX_S = 0.2     # larger delays are marked on the top edge
 TCP_COLOR = "#ED7D31"  # orange, as in the paper
 UDP_COLOR = "#5B9BD5"  # blue, as in the paper
 
-OUT_DIR = Path("scratch/wifi-sweet-spot")
+OUT_DIR = Path(__file__).resolve().parent  # scratch/wifi-sweet-spot
+DATA_DIR = OUT_DIR.parents[1] / "out" / "wifi-sweet-spot" / "exp1"
 RUNS = ["fig2a", "fig2b", "fig2c"]
 
 
 def read_kpis(name):
-    df = pd.read_csv(f"{name}_seed-2_KPIs.txt", sep="\t")
+    df = pd.read_csv(DATA_DIR / f"{name}_seed-2_KPIs.txt", sep="\t")
     df.columns = ["t", "flow", "app", "port", "delay", "jitter", "rx", "lost", "thr"]
     df["delay"] = pd.to_numeric(df["delay"], errors="coerce")  # 'nan' when no packets
     df["thr"] = pd.to_numeric(df["thr"], errors="coerce")
@@ -87,7 +88,7 @@ def plot_panel(ax, df, label, show_label=True):
 
 
 def plot_ampdu():
-    path = Path("fig2c_seed-2_AMPDUvalues.txt")
+    path = DATA_DIR / "fig2c_seed-2_AMPDUvalues.txt"
     if not path.exists():
         return
     df = pd.read_csv(path, sep="\t")

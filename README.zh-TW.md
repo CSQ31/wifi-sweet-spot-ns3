@@ -32,7 +32,8 @@ lib/                  可重用的模組（沒有 main）
   central-aggregation-manager  每個區間：KPI -> 各 AP 的演算法 -> 套用 A-MPDU
   result-writer           <name>_<surname>_flows.txt 和 <name>_average.txt
 sh/
-  exp1.sh             實驗 A：論文的 Fig. 2（用 plot_fig2.py 畫圖）
+  exp1.sh             實驗 A：論文的 Fig. 2（用 plot_fig2.py 畫圖；
+                      多個 seed 時由 summarize_fig2.py 取平均）
   exp2.sh             實驗 B：Fig. 4-9，每個參數對應 legacy/sh/ 的一個 test
 docs/
   PAPER_TESTS.md      論文每個 test 的對照和執行方式
@@ -93,9 +94,11 @@ bash scratch/wifi-sweet-spot/sh/exp2.sh test431 test521   # Fig. 4-9 的模擬�
 USERS=2 SEEDS=1 bash scratch/wifi-sweet-spot/sh/exp2.sh test431   # 只跑一次
 ```
 
-輸出檔寫在目前的目錄（ns-3 根目錄）：
+程式把輸出檔寫在目前的目錄：
 `<name>_<surname>_KPIs.txt`、`_AMPDUvalues.txt`、`_positions.txt`、
 `_flows.txt`（追加寫入），以及 `<name>_average.txt`（追加寫入，每次執行一行）。
+各腳本會在 ns-3 根目錄下的 `out/wifi-sweet-spot/<exp1|exp2|smoke|verify>/`
+執行程式（`./ns3 run --cwd`）。
 
 ## 移植到 ns-3.48
 

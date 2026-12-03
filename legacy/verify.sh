@@ -8,7 +8,7 @@
 #   exp2   16 APs, 1 VoIP upload + 1 TCP download user (Fig. 4-9 setup,
 #          legacy/sh/test4xx.sh with N=1), 60 s, RngRun=1; also compares
 #          v199b11 (test521.sh) with --algo=m2 --m2Increase=1.618
-# Outputs go to scratch/wifi-sweet-spot/verify/{old,new}/<scenario>-<algo>/.
+# Outputs go to out/wifi-sweet-spot/verify/{old,new}/<scenario>-<algo>/ under the ns-3 root.
 #
 # The original programs are not built normally: this script copies them to cc/,
 # builds, and removes the copies when it ends.
@@ -19,7 +19,7 @@
 cd "$(dirname "$0")/../../.." || exit 1
 ROOT=$(pwd)
 DIR=scratch/wifi-sweet-spot
-OUT=$ROOT/$DIR/verify
+OUT=$ROOT/out/wifi-sweet-spot/verify
 NEW=sweet-spot-paper
 LEGACY=(wifi-central-controlled-aggregation_v199 wifi-central-controlled-aggregation_v199b11)
 SCENARIOS=("$@")

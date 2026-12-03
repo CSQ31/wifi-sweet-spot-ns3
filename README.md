@@ -31,7 +31,8 @@ lib/                  reusable modules (no main)
   central-aggregation-manager  every interval: KPIs -> controller of each AP -> actuator
   result-writer           <name>_<surname>_flows.txt and <name>_average.txt
 sh/
-  exp1.sh             experiment A: Fig. 2 of the paper (plotted by plot_fig2.py)
+  exp1.sh             experiment A: Fig. 2 of the paper (plotted by plot_fig2.py;
+                      several seeds averaged by summarize_fig2.py)
   exp2.sh             experiment B: Fig. 4-9, one test of legacy/sh/ per argument
 docs/
   PAPER_TESTS.md      each test of the paper and how to run it (Traditional Chinese)
@@ -92,9 +93,11 @@ bash scratch/wifi-sweet-spot/sh/exp2.sh test431 test521   # Fig. 4-9 runs (hours
 USERS=2 SEEDS=1 bash scratch/wifi-sweet-spot/sh/exp2.sh test431   # a single run
 ```
 
-Output files are written to the current directory (the ns-3 root):
+The program writes its output files to the current directory:
 `<name>_<surname>_KPIs.txt`, `_AMPDUvalues.txt`, `_positions.txt`,
 `_flows.txt` (appended) and `<name>_average.txt` (appended, one line per run).
+The scripts run it in `out/wifi-sweet-spot/<exp1|exp2|smoke|verify>/` under
+the ns-3 root (`./ns3 run --cwd`).
 
 ## Ported to ns-3.48
 

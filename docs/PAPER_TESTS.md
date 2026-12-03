@@ -13,7 +13,8 @@
 ## 實驗 A：Fig. 2
 
 ```bash
-bash scratch/wifi-sweet-spot/sh/exp1.sh
+bash scratch/wifi-sweet-spot/sh/exp1.sh                                # seed 2，畫 Fig. 2
+SEEDS="$(seq 1 30)" JOBS=8 bash scratch/wifi-sweet-spot/sh/exp1.sh    # 多個 seed 取平均
 ```
 
 | 原始腳本 | 圖 | `sh/exp1.sh` 裡的設定 |
@@ -22,7 +23,11 @@ bash scratch/wifi-sweet-spot/sh/exp1.sh
 | `test452-1user-seed1-10.sh`、`test452-1user-seed2.sh` | Fig. 2(b)，一直聚合 | `fig2b`：`--algo=always` |
 | `test453-1user-seed1-10.sh` | Fig. 2(c)，動態演算法 | `fig2c`：`--algo=m1` |
 
-- 原始腳本跑 seed 1～10，論文的圖用 seed 2；`sh/exp1.sh` 只跑 seed 2。
+- 原始腳本跑 seed 1～10，論文的圖用 seed 2；`sh/exp1.sh` 預設只跑 seed 2。
+- 輸出寫在 ns-3 根目錄下的 `out/wifi-sweet-spot/exp1/`（每次執行前會清空），每次模擬的終端機輸出在其中的 `logs/`；
+  圖畫在 `scratch/wifi-sweet-spot/fig2*.png`。
+- 每個 seed 的使用者移動路線不同。`SEEDS` 有多個值時，`summarize_fig2.py` 會列出每個 seed
+  前 120 秒的平均 TCP 吞吐量和平均 UDP 延遲，以及各設定跨 seed 的平均（95% 信賴區間）和論文的數值。
 - `test453` 用的是 Method #2，但論文寫 Fig. 2(c) 是 Method #1，`sh/exp1.sh` 以論文為準。
 
 ## 實驗 B：Fig. 4-9
@@ -54,7 +59,7 @@ USERS=2 SEEDS=1 bash scratch/wifi-sweet-spot/sh/exp2.sh test431 # 只跑 N=2、s
 
 - 論文 Fig. 4-7 的 Method #2 是 `test521`（係數 1.618 / 0.618），不是 `test433`。
 - 環境變數：`USERS`（N 值）、`SEEDS`（RngRun 值）只跑其中一部分；`JOBS` 是同時跑幾個模擬（預設 4）。
-- 輸出檔名和原始腳本相同，寫在 ns-3 根目錄：`<test>_average.txt`（每次模擬追加一行，畫圖時依 N 平均）、
+- 輸出檔名和原始腳本相同，寫在 ns-3 根目錄下的 `out/wifi-sweet-spot/exp2/`：`<test>_average.txt`（每次模擬追加一行，畫圖時依 N 平均）、
   `<test>_TcpDownUsers-<N>_seed-<S>_*.txt`；每次模擬的終端機輸出在 `<test>_logs/`。
 - `<test>_average.txt` 已經存在時腳本會直接停下，要先移走或刪掉舊的 `<test>_*`。
 - 和原始腳本唯一的差別：不寫 mobility 軌跡（`--writeMobility=0`），因為檔案很大又沒有用到。

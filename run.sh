@@ -1,7 +1,11 @@
 #!/bin/bash
 # Smoke test: Method #1 (legacy/sh/test431.sh parameters), small scale.
-# Output is also saved to scratch/wifi-sweet-spot/run.log
+# Outputs, and the console output (run.log), go to out/wifi-sweet-spot/smoke/
+# under the ns-3 root.
 cd "$(dirname "$0")/../.." || exit 1
+OUT=$(pwd)/out/wifi-sweet-spot/smoke
+rm -rf "$OUT"
+mkdir -p "$OUT"
 
 ARGS=(
   --simulationTime=10
@@ -31,5 +35,5 @@ ARGS=(
   --stepAdjustAmpdu=3000
 )
 
-./ns3 run "scratch/wifi-sweet-spot/cc/sweet-spot-paper.cc ${ARGS[*]}" 2>&1 \
-  | tee scratch/wifi-sweet-spot/run.log
+./ns3 run --cwd "$OUT" "scratch/wifi-sweet-spot/cc/sweet-spot-paper.cc ${ARGS[*]}" 2>&1 \
+  | tee "$OUT/run.log"
