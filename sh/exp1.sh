@@ -1,12 +1,15 @@
 #!/bin/bash
-# Reproduce the runs behind Fig. 2 (README: test451/452/453, 1 user, seed 2):
+# Experiment A: the runs behind Fig. 2 (legacy/sh/test451/452/453, 1 user, seed 2):
 #   1 AP, 1 TCP download user + 1 VoIP upload user, 180 s, RngRun=2
 #   fig2a: no aggregation        (test451)
 #   fig2b: aggregation always on (test452)
 #   fig2c: dynamic algorithm, Method #1 (--algo=m1), as stated in the paper
 #          text. Note: legacy/sh/test453.sh uses Method #2 (--algo=m2).
 # Then plot them with plot_fig2.py -> scratch/wifi-sweet-spot/fig2.png
-cd "$(dirname "$0")/../.." || exit 1
+# Run inside the container, from the ns-3 root:
+#   bash scratch/wifi-sweet-spot/sh/exp1.sh
+# See docs/PAPER_TESTS.md for the other tests of the paper.
+cd "$(dirname "$0")/../../.." || exit 1
 
 COMMON=(
   --simulationTime=180

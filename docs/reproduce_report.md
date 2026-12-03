@@ -100,11 +100,11 @@
 
 ### 3.2 結果
 
-![Fig. 2(a) 不聚合](fig2a.png)
+![Fig. 2(a) 不聚合](../fig2a.png)
 
-![Fig. 2(b) 一直聚合](fig2b.png)
+![Fig. 2(b) 一直聚合](../fig2b.png)
 
-![Fig. 2(c) 動態演算法（Method #1）](fig2c.png)
+![Fig. 2(c) 動態演算法（Method #1）](../fig2c.png)
 
 前 120 秒（和論文的顯示範圍相同）：
 
@@ -118,7 +118,7 @@
 
 動態演算法下 AP 的 A-MPDU 大小變化（論文沒有這張圖）：
 
-![(c) 的 A-MPDU 大小](fig2c_ampdu.png)
+![(c) 的 A-MPDU 大小](../fig2c_ampdu.png)
 
 ### 3.3 和論文的比較
 

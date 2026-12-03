@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Plot Fig. 2 of the paper (TCP throughput and UDP delay vs. time) from the
-outputs of fig2.sh, in the same style as the original figure.
+outputs of sh/exp1.sh, in the same style as the original figure.
 
 Reads (from the ns-3 root directory):
   fig2{a,b,c}_seed-2_KPIs.txt        per-interval KPIs of every flow

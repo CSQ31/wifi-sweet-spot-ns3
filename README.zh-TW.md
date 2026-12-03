@@ -31,7 +31,12 @@ lib/                  可重用的模組（沒有 main）
   flow-kpi-monitor        每個 flow 每個區間的延遲、jitter、吞吐量（FlowMonitor）
   central-aggregation-manager  每個區間：KPI -> 各 AP 的演算法 -> 套用 A-MPDU
   result-writer           <name>_<surname>_flows.txt 和 <name>_average.txt
-fig2.sh, plot_fig2.py 實驗 A：論文的 Fig. 2
+sh/
+  exp1.sh             實驗 A：論文的 Fig. 2（用 plot_fig2.py 畫圖）
+  exp2.sh             實驗 B：Fig. 4-9，每個參數對應 legacy/sh/ 的一個 test
+docs/
+  PAPER_TESTS.md      論文每個 test 的對照和執行方式
+  reproduce_report.md 移植到 ns-3.48 和重現 Fig. 2 的報告
 run.sh                smoke test（4 個 AP、10 秒）
 legacy/               原始程式和腳本，不編譯（見 legacy/README.md）
 ```
@@ -66,26 +71,10 @@ Fig. 4-7 的 Method #2 曲線（`test521.sh`）用的是 v199b11，也就是
 
 ### 論文的各張圖
 
-`legacy/sh/` 的腳本用 16 個 AP、模擬 60 秒（Fig. 1-3 是 1 個 AP、180 秒），
-N 個 TCP 下載使用者加上同樣數量的 VoIP 上傳使用者（N 最多 20），並跑多個 seed
-（詳見各腳本）。它們的演算法參數對應到 `sweet-spot-paper` 如下：
-
-| 腳本 | 圖 | `sweet-spot-paper` |
-|---|---|---|
-| `test411.sh` | 4-7，不聚合 | `--algo=noagg` |
-| `test412.sh` | 4-7，一直聚合 | `--algo=always` |
-| `test414.sh` | 4-7，Disable algorithm | 未移植 |
-| `test431.sh` | 4-7 和 8，Method #1 | `--algo=m1 --stepAdjustAmpdu=3000` |
-| `test481.sh`～`test484.sh` | 8，Method #1 的不同步長 | `--algo=m1 --stepAdjustAmpdu=1000 / 5000 / 10000 / 15000` |
-| `test521.sh` | 4-7 和 9，Method #2 | `--algo=m2 --m2Increase=1.618 --m2Decrease=0.618` |
-| `test522.sh` | 9 | `--algo=m2 --m2Increase=2.618 --m2Decrease=0.618` |
-| `test523.sh` | 9 | `--algo=m2 --m2Increase=1.618 --m2Decrease=0.381` |
-| `test524.sh` | 9 | `--algo=m2 --m2Increase=2.618 --m2Decrease=0.381` |
-| `test525.sh` | 9 | `--algo=m2 --m2Increase=1.618 --m2Decrease=0.236` |
-| `test526.sh` | 9 | `--algo=m2 --m2Increase=2.618 --m2Decrease=0.236` |
-| `test433.sh` | - | `--algo=m2`（v199 的係數 2 / 0.618） |
-| `test432.sh`、`test434.sh` | 4-7，Method #3、#4 | 未移植 |
-| `test451/452/453` | 1-3 | `fig2.sh` |
+`sweet-spot-paper` 每次執行只跑一次模擬；`sh/exp1.sh`（Fig. 2）和
+`sh/exp2.sh <test>`（Fig. 4-9）用 `legacy/sh/` 原始腳本的使用者數量和 seed
+重複執行它。每個 test 的參數、以及未移植的 test（`test414`、`test432`、
+`test434`）見 [PAPER_TESTS.md](docs/PAPER_TESTS.md)。
 
 v199 有、但新程式已經沒有的參數：`wifiModel`、`version80211`、
 `errorRateModel`、`topology`、`enablePcap`、`generateHistograms`、
@@ -99,7 +88,9 @@ v199 有、但新程式已經沒有的參數：`wifiModel`、`version80211`、
 ```bash
 ./ns3 run "sweet-spot-paper --help"
 bash scratch/wifi-sweet-spot/run.sh    # smoke test
-bash scratch/wifi-sweet-spot/fig2.sh   # Fig. 2（3 次 180 秒的模擬）並畫圖
+bash scratch/wifi-sweet-spot/sh/exp1.sh               # Fig. 2（3 次 180 秒的模擬）並畫圖
+bash scratch/wifi-sweet-spot/sh/exp2.sh test431 test521   # Fig. 4-9 的模擬（要數小時）
+USERS=2 SEEDS=1 bash scratch/wifi-sweet-spot/sh/exp2.sh test431   # 只跑一次
 ```
 
 輸出檔寫在目前的目錄（ns-3 根目錄）：

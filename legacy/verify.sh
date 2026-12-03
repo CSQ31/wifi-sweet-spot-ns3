@@ -1,24 +1,37 @@
 #!/bin/bash
-# Check that sweet-spot-paper reproduces wifi-central-controlled-aggregation_v199.
+# Check that sweet-spot-paper reproduces the original programs.
 #
-# Runs both programs with the same parameters and RngRun for every algorithm,
-# in two short scenarios, and compares their output files:
-#   smoke  4 APs, 2 VoIP upload + 2 TCP download users, random walk, 10 s
-#   fig2   1 AP, 1 VoIP upload + 1 TCP download user (Fig. 2 setup), 30 s
+# Runs the original program and sweet-spot-paper with the same parameters and
+# RngRun for every algorithm and compares their output files. Scenarios:
+#   smoke  4 APs, 2 VoIP upload + 2 TCP download users, random walk, 10 s, RngRun=2
+#   fig2   1 AP, 1 VoIP upload + 1 TCP download user (Fig. 2 setup), 30 s, RngRun=2
+#   exp2   16 APs, 1 VoIP upload + 1 TCP download user (Fig. 4-9 setup,
+#          legacy/sh/test4xx.sh with N=1), 60 s, RngRun=1; also compares
+#          v199b11 (test521.sh) with --algo=m2 --m2Increase=1.618
 # Outputs go to scratch/wifi-sweet-spot/verify/{old,new}/<scenario>-<algo>/.
 #
-# v199 is not built any more: copy it back to cc/ first (remove it afterwards).
+# The original programs are not built normally: this script copies them to cc/,
+# builds, and removes the copies when it ends.
+#
 # Run inside the container, from the ns-3 root:
-#   cp scratch/wifi-sweet-spot/legacy/cc/wifi-central-controlled-aggregation_v199.cc scratch/wifi-sweet-spot/cc/
-#   bash scratch/wifi-sweet-spot/legacy/verify.sh
-#   rm scratch/wifi-sweet-spot/cc/wifi-central-controlled-aggregation_v199.cc
+#   bash scratch/wifi-sweet-spot/legacy/verify.sh              # all scenarios
+#   bash scratch/wifi-sweet-spot/legacy/verify.sh exp2         # only some
 cd "$(dirname "$0")/../../.." || exit 1
 ROOT=$(pwd)
-OUT=$ROOT/scratch/wifi-sweet-spot/verify
-OLD=wifi-central-controlled-aggregation_v199
+DIR=scratch/wifi-sweet-spot
+OUT=$ROOT/$DIR/verify
 NEW=sweet-spot-paper
+LEGACY=(wifi-central-controlled-aggregation_v199 wifi-central-controlled-aggregation_v199b11)
+SCENARIOS=("$@")
+[ ${#SCENARIOS[@]} -eq 0 ] && SCENARIOS=(smoke fig2 exp2)
 
-./ns3 build "scratch/wifi-sweet-spot/cc/${OLD}.cc" "scratch/wifi-sweet-spot/cc/${NEW}.cc" || exit 1
+cleanup() {
+  for p in "${LEGACY[@]}"; do rm -f "$DIR/cc/$p.cc"; done
+}
+trap cleanup EXIT
+for p in "${LEGACY[@]}"; do cp "$DIR/legacy/cc/$p.cc" "$DIR/cc/"; done
+# build everything: CMake has to pick up the copied files first
+./ns3 build || exit 1
 rm -rf "$OUT"
 
 COMMON=(
@@ -30,7 +43,7 @@ COMMON=(
   --verboseLevel=0 --printSeconds=0 --writeMobility=0
   --outputFileName=verify
 )
-# parameters that only v199 has (the new program has these values built in)
+# parameters that only the original programs have (built into the new one)
 OLD_ONLY=(--wifiModel=1 --version80211=1 --errorRateModel=0 --topology=2
           --enablePcap=0 --generateHistograms=0 --aggregationDisableAlgorithm=0)
 
@@ -38,25 +51,39 @@ SMOKE=(--simulationTime=10 --numberVoIPupload=2 --numberTCPdownload=2
        --number_of_APs=4 --number_of_APs_per_row=2 --numChannels=4)
 FIG2=(--simulationTime=30 --numberVoIPupload=1 --numberTCPdownload=1
       --number_of_APs=1 --number_of_APs_per_row=1 --numChannels=16)
+EXP2=(--simulationTime=60 --numberVoIPupload=1 --numberTCPdownload=1
+      --number_of_APs=16 --number_of_APs_per_row=4 --numChannels=16)
 
-# v199 parameters equivalent to --algo
+# original program and its parameters equivalent to an algorithm
+old_program() {
+  case $1 in
+    m2b11) echo wifi-central-controlled-aggregation_v199b11 ;;
+    *)     echo wifi-central-controlled-aggregation_v199 ;;
+  esac
+}
 old_algo() {
   case $1 in
-    noagg)  echo "--rateAPsWithAMPDUenabled=0.0 --aggregationDynamicAlgorithm=0" ;;
-    always) echo "--rateAPsWithAMPDUenabled=1.0 --aggregationDynamicAlgorithm=0" ;;
-    m1)     echo "--rateAPsWithAMPDUenabled=1.0 --aggregationDynamicAlgorithm=1 --methodAdjustAmpdu=0" ;;
-    m2)     echo "--rateAPsWithAMPDUenabled=1.0 --aggregationDynamicAlgorithm=1 --methodAdjustAmpdu=3" ;;
+    noagg)    echo "--rateAPsWithAMPDUenabled=0.0 --aggregationDynamicAlgorithm=0" ;;
+    always)   echo "--rateAPsWithAMPDUenabled=1.0 --aggregationDynamicAlgorithm=0" ;;
+    m1)       echo "--rateAPsWithAMPDUenabled=1.0 --aggregationDynamicAlgorithm=1 --methodAdjustAmpdu=0" ;;
+    m2|m2b11) echo "--rateAPsWithAMPDUenabled=1.0 --aggregationDynamicAlgorithm=1 --methodAdjustAmpdu=3" ;;
+  esac
+}
+new_algo() {
+  case $1 in
+    m2b11) echo "--algo=m2 --m2Increase=1.618 --m2Decrease=0.618" ;;
+    *)     echo "--algo=$1" ;;
   esac
 }
 
-run() { # <program> <dir> <args...>
-  local program=$1 dir=$2; shift 2
+run() { # <program> <dir> <rngrun> <args...>
+  local program=$1 dir=$2 rngrun=$3; shift 3
   mkdir -p "$dir"
-  NS_GLOBAL_VALUE="RngRun=2" ./ns3 run --no-build --cwd "$dir" "$program $*" \
+  NS_GLOBAL_VALUE="RngRun=$rngrun" ./ns3 run --no-build --cwd "$dir" "$program $*" \
     > "$dir/stdout.txt" 2>&1 || { echo "FAILED: $program $* (see $dir/stdout.txt)"; exit 1; }
 }
 
-# compare <file> [cut-fields]: optional cut to skip columns that are known to differ
+# compare <case> <file> [cut-fields]: optional cut to skip columns that are known to differ
 compare() {
   local case=$1 file=$2 fields=$3 a b
   a=$OUT/old/$case/$file
@@ -76,13 +103,21 @@ compare() {
 }
 
 STATUS=0
-for scenario in smoke fig2; do
-  if [ $scenario = smoke ]; then ARGS=("${SMOKE[@]}"); else ARGS=("${FIG2[@]}"); fi
-  for algo in noagg always m1 m2; do
+for scenario in "${SCENARIOS[@]}"; do
+  ALGOS=(noagg always m1 m2)
+  case $scenario in
+    smoke) ARGS=("${SMOKE[@]}"); RNGRUN=2 ;;
+    fig2)  ARGS=("${FIG2[@]}"); RNGRUN=2 ;;
+    exp2)  ARGS=("${EXP2[@]}"); RNGRUN=1; ALGOS+=(m2b11) ;;
+    *) echo "unknown scenario: $scenario (smoke, fig2, exp2)"; exit 1 ;;
+  esac
+  for algo in "${ALGOS[@]}"; do
     case=$scenario-$algo
     echo "=== $case $(date +%T)"
-    run "$OLD" "$OUT/old/$case" "${COMMON[*]} ${ARGS[*]} ${OLD_ONLY[*]} $(old_algo $algo) --outputFileSurname=$case"
-    run "$NEW" "$OUT/new/$case" "${COMMON[*]} ${ARGS[*]} --algo=$algo --outputFileSurname=$case"
+    run "$(old_program $algo)" "$OUT/old/$case" $RNGRUN \
+      "${COMMON[*]} ${ARGS[*]} ${OLD_ONLY[*]} $(old_algo $algo) --outputFileSurname=$case"
+    run "$NEW" "$OUT/new/$case" $RNGRUN \
+      "${COMMON[*]} ${ARGS[*]} $(new_algo $algo) --outputFileSurname=$case"
     compare "$case" "verify_${case}_KPIs.txt"
     compare "$case" "verify_${case}_AMPDUvalues.txt"
     compare "$case" "verify_${case}_flows.txt"
