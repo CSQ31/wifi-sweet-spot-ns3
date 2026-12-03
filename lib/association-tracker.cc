@@ -50,13 +50,15 @@ void
 AssociationTracker::AddAp(Ptr<Node> node,
                           Ptr<NetDevice> wifiDevice,
                           uint16_t channel,
-                          uint32_t maxAmpduSize)
+                          uint32_t maxAmpduSize,
+                          bool controlled)
 {
     ApInfo ap;
     ap.node = node;
     ap.mac = Mac48Address::ConvertFrom(wifiDevice->GetAddress());
     ap.channel = channel;
     ap.maxAmpduSize = maxAmpduSize;
+    ap.controlled = controlled;
     m_aps.push_back(ap);
 }
 
@@ -70,6 +72,8 @@ AssociationTracker::AddSta(Ptr<Node> node,
     sta.node = node;
     sta.wifiDevice = wifiDevice;
     sta.app = app;
+    sta.hasVoip = IsVoip(app);
+    sta.hasBulk = !IsVoip(app);
     sta.maxAmpduSize = maxAmpduSize;
     m_stas.push_back(sta);
 
@@ -81,6 +85,14 @@ AssociationTracker::AddSta(Ptr<Node> node,
     ok = ok && Config::ConnectFailSafe(path.str() + "DeAssoc",
                                        MakeCallback(&AssociationTracker::OnDeAssoc, this));
     NS_ABORT_MSG_IF(!ok, "[AssociationTracker] cannot connect to " << path.str());
+}
+
+void
+AssociationTracker::SetStaTrafficFlags(uint32_t staIndex, bool hasVoip, bool hasBulk)
+{
+    StaInfo& sta = m_stas.at(staIndex);
+    sta.hasVoip = hasVoip;
+    sta.hasBulk = hasBulk;
 }
 
 void

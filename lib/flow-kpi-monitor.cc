@@ -22,7 +22,10 @@ FlowKpiMonitor::Install(NodeContainer nodes)
 }
 
 void
-FlowKpiMonitor::RegisterFlow(uint16_t destinationPort, const std::string& label, uint32_t staIndex)
+FlowKpiMonitor::RegisterFlow(uint16_t destinationPort,
+                             const std::string& label,
+                             uint32_t staIndex,
+                             bool isVoip)
 {
     NS_ABORT_MSG_IF(m_byPort.count(destinationPort),
                     "[FlowKpiMonitor] port " << destinationPort << " already registered");
@@ -30,8 +33,10 @@ FlowKpiMonitor::RegisterFlow(uint16_t destinationPort, const std::string& label,
     flow.port = destinationPort;
     flow.label = label;
     flow.staIndex = staIndex;
-    m_byPort[destinationPort] = m_flows.size();
-    m_bySta[staIndex] = m_flows.size();
+    flow.isVoip = isVoip;
+    const std::size_t idx = m_flows.size();
+    m_byPort[destinationPort] = idx;
+    m_bySta[staIndex].push_back(idx);
     m_flows.push_back(flow);
 }
 
@@ -55,7 +60,30 @@ const IntervalKpi*
 FlowKpiMonitor::GetLastKpiOfSta(uint32_t staIndex) const
 {
     auto it = m_bySta.find(staIndex);
-    return it == m_bySta.end() ? nullptr : &m_flows[it->second].last;
+    if (it == m_bySta.end() || it->second.empty())
+    {
+        return nullptr;
+    }
+    return &m_flows[it->second.front()].last;
+}
+
+std::vector<const IntervalKpi*>
+FlowKpiMonitor::GetLastVoipKpisOfSta(uint32_t staIndex) const
+{
+    std::vector<const IntervalKpi*> result;
+    auto it = m_bySta.find(staIndex);
+    if (it == m_bySta.end())
+    {
+        return result;
+    }
+    for (std::size_t idx : it->second)
+    {
+        if (m_flows[idx].isVoip)
+        {
+            result.push_back(&m_flows[idx].last);
+        }
+    }
+    return result;
 }
 
 Ptr<FlowMonitor>

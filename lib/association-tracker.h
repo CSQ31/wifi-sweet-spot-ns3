@@ -55,16 +55,19 @@ struct ApInfo
     ns3::Mac48Address mac;     ///< MAC address of its Wi-Fi device (the BSSID)
     uint16_t channel = 0;      ///< Wi-Fi channel number
     uint32_t maxAmpduSize = 0; ///< current maximum A-MPDU size [bytes]
+    bool controlled = true;    ///< false for external/neighbor APs not managed by the controller
 };
 
 /// A STA.
 struct StaInfo
 {
-    ns3::Ptr<ns3::Node> node;          ///< STA node
+    ns3::Ptr<ns3::Node> node;            ///< STA node
     ns3::Ptr<ns3::NetDevice> wifiDevice; ///< its Wi-Fi device
-    AppType app = AppType::NONE;       ///< application it runs
-    uint32_t maxAmpduSize = 0;         ///< current maximum A-MPDU size [bytes]
-    int32_t apIndex = -1;              ///< index of the AP it is associated to; -1 if none
+    AppType app = AppType::NONE;         ///< primary application (legacy single-app compatibility)
+    bool hasVoip = false;                ///< true if this STA carries VoIP / latency-monitored flows
+    bool hasBulk = false;                ///< true if this STA carries AC_BE / controllable traffic
+    uint32_t maxAmpduSize = 0;           ///< current maximum A-MPDU size [bytes]
+    int32_t apIndex = -1;                ///< index of the AP it is associated to; -1 if none
 };
 
 /**
@@ -93,11 +96,13 @@ class AssociationTracker
      * @param wifiDevice its Wi-Fi device
      * @param channel its channel number
      * @param maxAmpduSize its initial maximum A-MPDU size [bytes]
+     * @param controlled false if this AP is external (not managed by CentralAggregationManager)
      */
     void AddAp(ns3::Ptr<ns3::Node> node,
                ns3::Ptr<ns3::NetDevice> wifiDevice,
                uint16_t channel,
-               uint32_t maxAmpduSize);
+               uint32_t maxAmpduSize,
+               bool controlled = true);
 
     /**
      * Register a STA and connect its Assoc / DeAssoc traces. Its index is the
@@ -112,6 +117,16 @@ class AssociationTracker
                 ns3::Ptr<ns3::NetDevice> wifiDevice,
                 AppType app,
                 uint32_t maxAmpduSize);
+
+    /**
+     * Override traffic flags for multi-application STAs (e.g., running both
+     * VoIP and bulk TCP simultaneously).
+     *
+     * @param staIndex STA index
+     * @param hasVoip true if this STA carries VoIP flows
+     * @param hasBulk true if this STA's A-MPDU should follow its AP
+     */
+    void SetStaTrafficFlags(uint32_t staIndex, bool hasVoip, bool hasBulk);
 
     /**
      * Move de-associated STAs to the channel of the nearest AP.

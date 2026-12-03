@@ -62,25 +62,31 @@ CentralAggregationManager::Tick()
     for (uint32_t a = 0; a < m_tracker.GetNAps(); ++a)
     {
         ApInfo& ap = m_tracker.GetAp(a);
+        if (!ap.controlled)
+        {
+            continue;
+        }
 
         ControllerInput input;
         input.now = now;
         for (uint32_t s = 0; s < m_tracker.GetNStas(); ++s)
         {
             const StaInfo& sta = m_tracker.GetSta(s);
-            if (sta.apIndex != static_cast<int32_t>(a) || !IsVoip(sta.app))
+            if (sta.apIndex != static_cast<int32_t>(a) || !sta.hasVoip)
             {
                 continue;
             }
-            const IntervalKpi* kpi = m_kpis.GetLastKpiOfSta(s);
-            if (kpi == nullptr || std::isnan(kpi->delay))
+            for (const IntervalKpi* kpi : m_kpis.GetLastVoipKpisOfSta(s))
             {
-                continue;
-            }
-            input.voipDelays.push_back(kpi->delay);
-            if (kpi->delay > input.maxVoipDelay)
-            {
-                input.maxVoipDelay = kpi->delay;
+                if (kpi == nullptr || std::isnan(kpi->delay))
+                {
+                    continue;
+                }
+                input.voipDelays.push_back(kpi->delay);
+                if (kpi->delay > input.maxVoipDelay)
+                {
+                    input.maxVoipDelay = kpi->delay;
+                }
             }
         }
 
@@ -109,11 +115,11 @@ CentralAggregationManager::Tick()
         {
             continue;
         }
-        // VoIP STAs never aggregate; the others follow their AP
+        // Pure VoIP STAs never aggregate; STAs with bulk/controllable traffic follow their AP
         for (uint32_t s = 0; s < m_tracker.GetNStas(); ++s)
         {
             StaInfo& sta = m_tracker.GetSta(s);
-            if (sta.apIndex != static_cast<int32_t>(a) || IsVoip(sta.app))
+            if (sta.apIndex != static_cast<int32_t>(a) || !sta.hasBulk)
             {
                 continue;
             }

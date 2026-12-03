@@ -61,8 +61,12 @@ class FlowKpiMonitor
      * @param destinationPort destination port, unique per flow
      * @param label application label written to the KPI file, e.g. "VoIP_upload"
      * @param staIndex index of the STA running the flow (AssociationTracker)
+     * @param isVoip true if this flow's latency should feed the AP controller
      */
-    void RegisterFlow(uint16_t destinationPort, const std::string& label, uint32_t staIndex);
+    void RegisterFlow(uint16_t destinationPort,
+                      const std::string& label,
+                      uint32_t staIndex,
+                      bool isVoip = true);
 
     /**
      * Schedule the periodic sampling and, if kpiFileName is not empty, the
@@ -80,10 +84,16 @@ class FlowKpiMonitor
 
     /**
      * @param staIndex STA index
-     * @return the KPIs of the flow of the STA in the last interval, or
-     *         nullptr if the STA has no registered flow
+     * @return the KPIs of the first registered flow of the STA in the last
+     *         interval, or nullptr if the STA has no registered flow
      */
     const IntervalKpi* GetLastKpiOfSta(uint32_t staIndex) const;
+
+    /**
+     * @param staIndex STA index
+     * @return the KPIs of all VoIP-marked flows registered for the STA
+     */
+    std::vector<const IntervalKpi*> GetLastVoipKpisOfSta(uint32_t staIndex) const;
 
     /// @return the flow monitor
     ns3::Ptr<ns3::FlowMonitor> GetMonitor() const;
@@ -98,6 +108,7 @@ class FlowKpiMonitor
         uint16_t port;          ///< destination port
         std::string label;      ///< application label
         uint32_t staIndex;      ///< STA index
+        bool isVoip = true;     ///< whether this flow feeds the controller
         double acumDelay = 0;   ///< delaySum at the previous sample [s]
         double acumJitter = 0;  ///< jitterSum at the previous sample [s]
         uint32_t acumRxPackets = 0;   ///< rxPackets at the previous sample
@@ -112,11 +123,11 @@ class FlowKpiMonitor
     /// Append the last KPIs to the KPI file and reschedule.
     void Save();
 
-    ns3::FlowMonitorHelper m_helper;         ///< owns the monitor and the classifier
-    ns3::Ptr<ns3::FlowMonitor> m_monitor;    ///< flow monitor
-    std::vector<Flow> m_flows;               ///< registered flows
-    std::map<uint16_t, std::size_t> m_byPort; ///< port -> index in m_flows
-    std::map<uint32_t, std::size_t> m_bySta;  ///< STA index -> index in m_flows
+    ns3::FlowMonitorHelper m_helper;                       ///< owns the monitor and the classifier
+    ns3::Ptr<ns3::FlowMonitor> m_monitor;                  ///< flow monitor
+    std::vector<Flow> m_flows;                             ///< registered flows
+    std::map<uint16_t, std::size_t> m_byPort;              ///< port -> index in m_flows
+    std::map<uint32_t, std::vector<std::size_t>> m_bySta;  ///< STA index -> indices in m_flows
     ns3::Time m_interval;                    ///< monitoring interval
     std::ofstream m_kpiFile;                 ///< KPI file
     uint32_t m_verbose;                      ///< verbose level
