@@ -61,13 +61,19 @@ def mean_std_str(vals: list[float], fmt: str = ".2f") -> str:
     return f"{m:{fmt}} ± {s:{fmt}}"
 
 
-def voip_metric(run: dict, key: str) -> float:
-    """Average a metric across all VoIP flows in a run."""
+def voip_metric(run: dict, key: str, group: str = "voip_all") -> float:
+    """Read exact pooled-packet VoIP metric from udp_aggregates (fallback to per-flow average)."""
+    agg = run.get("udp_aggregates", {}).get(group)
+    if agg and agg.get("rx_packets", 0) > 0:
+        return float(agg[key])
     vals = [v[key] for k, v in run.get("udp_flows", {}).items() if "voip" in k and v["rx_packets"] > 0]
     return float(np.mean(vals)) if vals else float("nan")
 
 
 def game_metric(run: dict, key: str) -> float:
+    agg = run.get("udp_aggregates", {}).get("game_all")
+    if agg and agg.get("rx_packets", 0) > 0:
+        return float(agg[key])
     vals = [v[key] for k, v in run.get("udp_flows", {}).items() if "game" in k and v["rx_packets"] > 0]
     return float(np.mean(vals)) if vals else float("nan")
 
@@ -85,8 +91,8 @@ def plot_fig3_pareto(primary: dict[tuple[str, str], list[dict]], out_dir: Path) 
         return
     titles = {
         "s1": "S1: Living Room (Mixed)",
-        "s2a": "S2a: Multitasking (AC_VO)",
-        "s2b": "S2b: Multitasking (AC_BE FIFO)",
+        "s2a": "S2a: Multitasking (AC_VO + FIFO)",
+        "s2b": "S2b: Multitasking (AC_BE + FIFO)",
         "s3": "S3: Office Roaming (2 AP)",
         "s4": "S4: Neighbor OBSS (Ch 36)",
     }
@@ -242,7 +248,7 @@ def plot_fig6_s2_cdf(runs_by_path: list[tuple[Path, dict]], out_dir: Path) -> No
         return
     fig, (ax_a, ax_b) = plt.subplots(1, 2, figsize=(11.5, 4.5), sharey=True)
     for sc, ax, title in [
-        ("s2a", ax_a, "S2a: With QoS (AC_VO + FQ-CoDel)"),
+        ("s2a", ax_a, "S2a: With QoS (AC_VO + FIFO)"),
         ("s2b", ax_b, "S2b: Without QoS (AC_BE + FIFO)"),
     ]:
         for algo in ALGO_ORDER:
@@ -378,8 +384,10 @@ def write_table2(primary: dict[tuple[str, str], list[dict]], out_dir: Path) -> N
     lines = [
         "# Table 2: Phase 2 Realistic Scenarios Comprehensive QoE Summary (mean ± std)",
         "",
-        "| Scenario | Algorithm | TCP (Mbps) | VoIP P95 (ms) | VoIP >4ms (%) | VoIP Loss (%) | Game P99 (ms) | 4K No-Rebuf (%) | A-MPDU Osc (B) |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "> Notes: `Bulk TCP (Mbps)` excludes 4K chunk streaming traffic. VoIP P95 is computed from exact pooled packets (`up` / `down` shown separately) and includes the 1 ms wired backbone delay. For `s3`, A-MPDU oscillation is measured only on the AP currently serving the roaming phone.",
+        "",
+        "| Scenario | Algorithm | Bulk TCP (Mbps) | Neighbor TCP (Mbps) | VoIP Up P95 (ms) | VoIP Down P95 (ms) | VoIP >4ms (%) | VoIP Loss (%) | Game P99 (ms) | 4K No-Rebuf (%) | A-MPDU Osc (B) |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for sc in ["s1", "s2a", "s2b", "s3", "s4"]:
         for algo in ALGO_ORDER:
@@ -387,9 +395,12 @@ def write_table2(primary: dict[tuple[str, str], list[dict]], out_dir: Path) -> N
             if not runs:
                 continue
             tcp = mean_std_str([r["tcp"]["total_mbps"] for r in runs], ".1f")
-            p95 = mean_std_str([voip_metric(r, "p95_delay_ms") for r in runs], ".2f")
-            o4 = mean_std_str([voip_metric(r, "over_4ms_pct") for r in runs], ".1f")
-            loss = mean_std_str([voip_metric(r, "loss_rate_pct") for r in runs], ".2f")
+            nbr_vals = [r["tcp"].get("neighbor_mbps", 0.0) for r in runs]
+            nbr = mean_std_str(nbr_vals, ".1f") if sc == "s4" else "—"
+            p95_up = mean_std_str([voip_metric(r, "p95_delay_ms", "voip_up_all") for r in runs], ".2f")
+            p95_dn = mean_std_str([voip_metric(r, "p95_delay_ms", "voip_down_all") for r in runs], ".2f")
+            o4 = mean_std_str([voip_metric(r, "over_4ms_pct", "voip_all") for r in runs], ".1f")
+            loss = mean_std_str([voip_metric(r, "loss_rate_pct", "voip_all") for r in runs], ".2f")
             g99_vals = [game_metric(r, "p99_delay_ms") for r in runs]
             g99_vals = [v for v in g99_vals if not math.isnan(v)]
             g99 = mean_std_str(g99_vals, ".1f") if g99_vals else "—"
@@ -397,7 +408,7 @@ def write_table2(primary: dict[tuple[str, str], list[dict]], out_dir: Path) -> N
             c4k = mean_std_str(c4k_vals, ".1f") if c4k_vals else "—"
             osc = mean_std_str([r["ampdu"]["oscillation_bytes"] for r in runs], ".0f")
             lines.append(
-                f"| `{sc}` | {ALGO_STYLE[algo][0]} | {tcp} | {p95} | {o4} | {loss} | {g99} | {c4k} | {osc} |"
+                f"| `{sc}` | {ALGO_STYLE[algo][0]} | {tcp} | {nbr} | {p95_up} | {p95_dn} | {o4} | {loss} | {g99} | {c4k} | {osc} |"
             )
 
     table_path = out_dir / "table2_realistic.md"
@@ -416,6 +427,12 @@ def main() -> None:
     if not runs_by_path:
         print(f"[plot_realistic] No *_summary.json files found in {args.input_dir}")
         return
+
+    commits = {r.get("git_commit", "unknown") for _, r in runs_by_path}
+    if len(commits) > 1:
+        print(f"[plot_realistic] WARNING: mixed git commits detected across runs: {sorted(commits)}")
+    else:
+        print(f"[plot_realistic] All {len(runs_by_path)} runs from git commit: {next(iter(commits))}")
 
     primary: dict[tuple[str, str], list[dict]] = defaultdict(list)
     ablation_ap_only: dict[str, list[dict]] = defaultdict(list)

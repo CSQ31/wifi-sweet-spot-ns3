@@ -67,6 +67,17 @@ class PacketLatencyRecorder
      */
     std::map<std::string, PacketFlowSummary> ComputeSummaries() const;
 
+    /**
+     * Compute merged-packet summary statistics across all flows whose label
+     * matches the given predicate (exact pooled percentiles, not averages of
+     * per-flow percentiles).
+     *
+     * @param groups map from groupName to list of flowLabels to pool together
+     * @return map from groupName to PacketFlowSummary
+     */
+    std::map<std::string, PacketFlowSummary> ComputeGroupedSummaries(
+        const std::map<std::string, std::vector<std::string>>& groups) const;
+
     /// Flush the CSV file if open.
     void Flush();
 

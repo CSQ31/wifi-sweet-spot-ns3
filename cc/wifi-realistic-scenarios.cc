@@ -102,6 +102,25 @@ class SequentialChunkApp : public SimpleRefCount<SequentialChunkApp>
         return m_records;
     }
 
+    /**
+     * Account for any chunk still in flight at simulation end so slow
+     * algorithms are not unfairly rewarded by dropping tail timeouts.
+     */
+    void Finalize(double endSec)
+    {
+        if (m_inFlight && m_currentStartSec >= m_warmupSec)
+        {
+            ChunkRecord rec;
+            rec.id = m_currentChunkId;
+            rec.startSec = m_currentStartSec;
+            rec.finishSec = endSec;
+            rec.durationSec = endSec - m_currentStartSec;
+            rec.onTime = false;
+            m_records.push_back(rec);
+            m_inFlight = false;
+        }
+    }
+
   private:
     void ConnectAndBegin()
     {
@@ -239,7 +258,11 @@ struct AmpduSummary
 };
 
 AmpduSummary
-AnalyzeAmpduFile(const std::string& path, double warmupSec, uint32_t minAmpdu)
+AnalyzeAmpduFile(const std::string& path,
+                 double warmupSec,
+                 uint32_t minAmpdu,
+                 bool onlyActiveRoamingAp,
+                 const std::vector<HandoffEvent>& handoffs)
 {
     AmpduSummary s;
     std::ifstream ifs(path);
@@ -250,7 +273,24 @@ AnalyzeAmpduFile(const std::string& path, double warmupSec, uint32_t minAmpdu)
     std::string line;
     std::getline(ifs, line); // header
 
+    auto activeApAt = [&](double t) -> uint32_t {
+        int32_t ap = 0; // roaming STA starts associated to AP #0
+        for (const auto& h : handoffs)
+        {
+            if (h.timeSec <= t)
+            {
+                ap = h.newAp;
+            }
+            else
+            {
+                break;
+            }
+        }
+        return static_cast<uint32_t>(std::max<int32_t>(0, ap));
+    };
+
     std::map<uint32_t, std::vector<uint32_t>> perAp;
+    std::vector<uint32_t> activeSeq;
     while (std::getline(ifs, line))
     {
         std::istringstream iss(line);
@@ -267,7 +307,17 @@ AnalyzeAmpduFile(const std::string& path, double warmupSec, uint32_t minAmpdu)
         {
             continue;
         }
-        perAp[id].push_back(bytes);
+        if (onlyActiveRoamingAp)
+        {
+            if (id == activeApAt(ts))
+            {
+                activeSeq.push_back(bytes);
+            }
+        }
+        else
+        {
+            perAp[id].push_back(bytes);
+        }
     }
 
     double sumBytes = 0.0;
@@ -275,8 +325,7 @@ AnalyzeAmpduFile(const std::string& path, double warmupSec, uint32_t minAmpdu)
     uint64_t diffCount = 0;
     uint64_t minCount = 0;
 
-    for (const auto& [apId, vals] : perAp)
-    {
+    auto accumulateSeries = [&](const std::vector<uint32_t>& vals) {
         for (std::size_t i = 0; i < vals.size(); ++i)
         {
             sumBytes += static_cast<double>(vals[i]);
@@ -290,6 +339,18 @@ AnalyzeAmpduFile(const std::string& path, double warmupSec, uint32_t minAmpdu)
                 sumDiff += std::abs(static_cast<double>(vals[i]) - static_cast<double>(vals[i - 1]));
                 ++diffCount;
             }
+        }
+    };
+
+    if (onlyActiveRoamingAp)
+    {
+        accumulateSeries(activeSeq);
+    }
+    else
+    {
+        for (const auto& [apId, vals] : perAp)
+        {
+            accumulateSeries(vals);
         }
     }
 
@@ -443,6 +504,7 @@ main(int argc, char* argv[])
     uint32_t stepAdjust = 3000;
     uint32_t extraBgStas = 0;
     std::string outputPrefix = "realistic_run";
+    std::string gitCommit = "unknown";
     uint32_t verbose = 0;
 
     CommandLine cmd(__FILE__);
@@ -452,7 +514,7 @@ main(int argc, char* argv[])
     cmd.AddValue("resetOnHandoff", "Call target AP controller Reset() on handoff (s3)", resetOnHandoff);
     cmd.AddValue("simTime", "Simulation time [s] (0 = default: 120 for s3, 45 otherwise)", simTime);
     cmd.AddValue("warmup", "Warmup duration excluded from statistics [s]", warmup);
-    cmd.AddValue("txPower", "Wi-Fi TX power [dBm] (-999 = default: 16 dBm, s3: -2 dBm)", txPower);
+    cmd.AddValue("txPower", "Wi-Fi TX power [dBm] (-999 = default: 16 dBm, s3: 8 dBm)", txPower);
     cmd.AddValue("latencyBudget", "Controller VoIP latency budget [s]", latencyBudget);
     cmd.AddValue("controlInterval", "Controller/KPI sampling interval [s]", controlInterval);
     cmd.AddValue("m2Increase", "Method #2 increase factor (default 1.618 as test521)", m2Increase);
@@ -460,6 +522,7 @@ main(int argc, char* argv[])
     cmd.AddValue("stepAdjust", "Method #1 linear step [bytes]", stepAdjust);
     cmd.AddValue("extraBgStas", "Additional background TCP download STAs (for pilot load tuning)", extraBgStas);
     cmd.AddValue("outputPrefix", "Prefix path for output files (_summary.json, _packets.csv, ...)", outputPrefix);
+    cmd.AddValue("gitCommit", "Git commit hash recorded into _summary.json for reproducibility", gitCommit);
     cmd.AddValue("verbose", "Verbosity level (0, 1, 2)", verbose);
     cmd.Parse(argc, argv);
 
@@ -542,13 +605,20 @@ main(int argc, char* argv[])
     FlowKpiMonitor kpiMonitor(verbose);
     PacketLatencyRecorder packetRecorder(outputPrefix + "_packets.csv", warmup);
     std::vector<TcpFlowTrack> tcpTracks;
+    std::vector<TcpFlowTrack> neighborTcpTracks;
     std::vector<Ptr<SequentialChunkApp>> chunkApps;
     std::vector<HandoffEvent> handoffs;
     std::map<uint32_t, int32_t> lastAssocAp;
 
+    // Random 0-20 ms start offset for CBR flows so packets don't artificially synchronize
+    Ptr<UniformRandomVariable> startJitter = CreateObject<UniformRandomVariable>();
+    startJitter->SetAttribute("Min", DoubleValue(0.0));
+    startJitter->SetAttribute("Max", DoubleValue(0.020));
+    auto jitteredStart = [&]() { return 1.0 + startJitter->GetValue(); };
+
     NodeContainer allWifiNodes;
     NetDeviceContainer allWifiDevices;
-    std::vector<NetDeviceContainer> s2bWifiDevsForFifo;
+    std::vector<NetDeviceContainer> fifoWifiDevs;
 
     uint16_t nextPort = 5000;
     auto allocPort = [&]() { return nextPort++; };
@@ -607,10 +677,10 @@ main(int argc, char* argv[])
         internet.Install(apContainer);
         internet.Install(bss.staNodes);
 
-        if (scenario == "s2b")
+        if (scenario == "s2a" || scenario == "s2b")
         {
-            s2bWifiDevsForFifo.push_back(bss.apDev);
-            s2bWifiDevsForFifo.push_back(bss.staDevs);
+            fifoWifiDevs.push_back(bss.apDev);
+            fifoWifiDevs.push_back(bss.staDevs);
         }
 
         Ipv4Address apP2pIp;
@@ -679,12 +749,12 @@ main(int argc, char* argv[])
         tracker.SetStaTrafficFlags(firstStaIndex + 1, true, false);
         uint16_t pVoipUp = allocPort();
         InstallUdpCbr(bss.staNodes.Get(1), server, bss.serverIp, pVoipUp, 160, "64kbps", TOS_VO,
-                      1.0, simTime, "voip_up", packetRecorder);
+                      jitteredStart(), simTime, "voip_up", packetRecorder);
         kpiMonitor.RegisterFlow(pVoipUp, "voip_up", firstStaIndex + 1, true);
 
         uint16_t pVoipDown = allocPort();
         InstallUdpCbr(server, bss.staNodes.Get(1), bss.staIps[1], pVoipDown, 160, "64kbps", TOS_VO,
-                      1.0, simTime, "voip_down", packetRecorder);
+                      jitteredStart(), simTime, "voip_down", packetRecorder);
         kpiMonitor.RegisterFlow(pVoipDown, "voip_down", firstStaIndex + 1, true);
 
         // STA 2: TV (4K sequential chunk TCP: 4 MB every 2.0 s, AC_BE)
@@ -715,12 +785,12 @@ main(int argc, char* argv[])
         tracker.SetStaTrafficFlags(firstStaIndex + 3, false, true);
         uint16_t pGameUp = allocPort();
         InstallUdpCbr(bss.staNodes.Get(3), server, bss.serverIp, pGameUp, 80, "40kbps", TOS_BE,
-                      1.0, simTime, "game_up", packetRecorder);
+                      jitteredStart(), simTime, "game_up", packetRecorder);
         kpiMonitor.RegisterFlow(pGameUp, "game_up", firstStaIndex + 3, false);
 
         uint16_t pGameDown = allocPort();
         InstallUdpCbr(server, bss.staNodes.Get(3), bss.staIps[3], pGameDown, 80, "40kbps", TOS_BE,
-                      1.0, simTime, "game_down", packetRecorder);
+                      jitteredStart(), simTime, "game_down", packetRecorder);
         kpiMonitor.RegisterFlow(pGameDown, "game_down", firstStaIndex + 3, false);
 
         // Optional extra background TCP download STAs (for pilot load tuning)
@@ -784,13 +854,13 @@ main(int argc, char* argv[])
 
             uint16_t pVoipUp = allocPort();
             InstallUdpCbr(bss.staNodes.Get(i), server, bss.serverIp, pVoipUp, 160, "64kbps",
-                          udpTos, 1.0, simTime, "sta" + std::to_string(i) + "_voip_up",
+                          udpTos, jitteredStart(), simTime, "sta" + std::to_string(i) + "_voip_up",
                           packetRecorder);
             kpiMonitor.RegisterFlow(pVoipUp, "sta" + std::to_string(i) + "_voip_up", i, true);
 
             uint16_t pVoipDown = allocPort();
             InstallUdpCbr(server, bss.staNodes.Get(i), bss.staIps[i], pVoipDown, 160, "64kbps",
-                          udpTos, 1.0, simTime, "sta" + std::to_string(i) + "_voip_down",
+                          udpTos, jitteredStart(), simTime, "sta" + std::to_string(i) + "_voip_down",
                           packetRecorder);
             kpiMonitor.RegisterFlow(pVoipDown, "sta" + std::to_string(i) + "_voip_down", i, true);
         }
@@ -1006,13 +1076,13 @@ main(int argc, char* argv[])
         tracker.AddSta(roamSta.Get(0), roamDev.Get(0), AppType::VOIP_UPLOAD, 0);
         tracker.SetStaTrafficFlags(roamStaIdx, true, false);
         uint16_t pVoipUp = allocPort();
-        InstallUdpCbr(roamSta.Get(0), server, serverIp, pVoipUp, 160, "64kbps", TOS_VO, 1.0,
-                      simTime, "roam_voip_up", packetRecorder);
+        InstallUdpCbr(roamSta.Get(0), server, serverIp, pVoipUp, 160, "64kbps", TOS_VO,
+                      jitteredStart(), simTime, "roam_voip_up", packetRecorder);
         kpiMonitor.RegisterFlow(pVoipUp, "roam_voip_up", roamStaIdx, true);
 
         uint16_t pVoipDown = allocPort();
-        InstallUdpCbr(server, roamSta.Get(0), roamIp, pVoipDown, 160, "64kbps", TOS_VO, 1.0,
-                      simTime, "roam_voip_down", packetRecorder);
+        InstallUdpCbr(server, roamSta.Get(0), roamIp, pVoipDown, 160, "64kbps", TOS_VO,
+                      jitteredStart(), simTime, "roam_voip_down", packetRecorder);
         kpiMonitor.RegisterFlow(pVoipDown, "roam_voip_down", roamStaIdx, true);
 
         allWifiNodes.Add(staticStasAp0);
@@ -1045,20 +1115,18 @@ main(int argc, char* argv[])
         for (uint32_t i = 0; i < 2; ++i)
         {
             uint16_t pNbr = allocPort();
-            std::vector<TcpFlowTrack> ignoredNeighborTracks;
             InstallBulkTcp(server, neighborBss.staNodes.Get(i), neighborBss.staIps[i], pNbr, 1.0,
-                           simTime, "neighbor_tcp_" + std::to_string(i), true,
-                           ignoredNeighborTracks);
+                           simTime, "neighbor_tcp_" + std::to_string(i), true, neighborTcpTracks);
         }
     }
 
-    // Apply FifoQueueDisc for s2b (replaces default MqQueueDisc/FqCoDel to expose FIFO Bufferbloat)
-    if (scenario == "s2b")
+    // Use FifoQueueDisc for BOTH s2a and s2b so they differ strictly in ToS (AC_VO vs AC_BE)
+    if (scenario == "s2a" || scenario == "s2b")
     {
         TrafficControlHelper tchUninstall;
         TrafficControlHelper tchFifo;
         tchFifo.SetRootQueueDisc("ns3::FifoQueueDisc", "MaxSize", StringValue("1000p"));
-        for (auto& devs : s2bWifiDevsForFifo)
+        for (auto& devs : fifoWifiDevs)
         {
             tchUninstall.Uninstall(devs);
             tchFifo.Install(devs);
@@ -1113,6 +1181,10 @@ main(int argc, char* argv[])
         {
             tr.bytesAtWarmup = tr.sink->GetTotalRx();
         }
+        for (auto& tr : neighborTcpTracks)
+        {
+            tr.bytesAtWarmup = tr.sink->GetTotalRx();
+        }
     });
 
     Simulator::Stop(Seconds(simTime + 0.5));
@@ -1120,6 +1192,10 @@ main(int argc, char* argv[])
 
     // ==================== Collect & write outputs ====================
     packetRecorder.Flush();
+    for (auto& app : chunkApps)
+    {
+        app->Finalize(simTime);
+    }
 
     const double measSec = simTime - warmup;
     double tcpDownMbps = 0.0;
@@ -1140,9 +1216,41 @@ main(int argc, char* argv[])
     }
     const double tcpTotalMbps = tcpDownMbps + tcpUpMbps;
 
+    double neighborTcpMbps = 0.0;
+    for (const auto& tr : neighborTcpTracks)
+    {
+        const uint64_t total = tr.sink->GetTotalRx();
+        const uint64_t delta = (total >= tr.bytesAtWarmup) ? (total - tr.bytesAtWarmup) : 0;
+        neighborTcpMbps += (static_cast<double>(delta) * 8.0) / (measSec * 1e6);
+    }
+
     auto pktSummaries = packetRecorder.ComputeSummaries();
+    std::map<std::string, std::vector<std::string>> aggGroups;
+    for (const auto& [label, _] : pktSummaries)
+    {
+        if (label.find("voip") != std::string::npos)
+        {
+            aggGroups["voip_all"].push_back(label);
+            if (label.find("_up") != std::string::npos)
+            {
+                aggGroups["voip_up_all"].push_back(label);
+            }
+            if (label.find("_down") != std::string::npos)
+            {
+                aggGroups["voip_down_all"].push_back(label);
+            }
+        }
+        else if (label.find("game") != std::string::npos)
+        {
+            aggGroups["game_all"].push_back(label);
+        }
+    }
+    auto aggSummaries = packetRecorder.ComputeGroupedSummaries(aggGroups);
+
     AmpduSummary ampduStats =
-        isDynamic ? AnalyzeAmpduFile(ampduFile, warmup, ctrlParams.minAmpdu) : AmpduSummary{};
+        isDynamic ? AnalyzeAmpduFile(ampduFile, warmup, ctrlParams.minAmpdu, (scenario == "s3"),
+                                     handoffs)
+                  : AmpduSummary{};
     if (!isDynamic)
     {
         ampduStats.meanBytes = static_cast<double>(initialAmpdu);
@@ -1186,10 +1294,23 @@ main(int argc, char* argv[])
     }
 
     // Write structured JSON summary (one file per run, never appended)
+    auto writeFlowJson = [](std::ofstream& os, const PacketFlowSummary& s) {
+        os << "      \"rx_packets\": " << s.rxPackets << ",\n";
+        os << "      \"expected_packets\": " << s.expectedPackets << ",\n";
+        os << "      \"loss_rate_pct\": " << s.lossRatePct << ",\n";
+        os << "      \"mean_delay_ms\": " << s.meanDelayMs << ",\n";
+        os << "      \"p95_delay_ms\": " << s.p95DelayMs << ",\n";
+        os << "      \"p99_delay_ms\": " << s.p99DelayMs << ",\n";
+        os << "      \"jitter_ms\": " << s.jitterMs << ",\n";
+        os << "      \"over_4ms_pct\": " << s.over4msPct << ",\n";
+        os << "      \"over_30ms_pct\": " << s.over30msPct << "\n";
+    };
+
     std::ofstream jfs(outputPrefix + "_summary.json", std::ofstream::out | std::ofstream::trunc);
     NS_ABORT_MSG_IF(!jfs.is_open(), "Failed to open " << outputPrefix << "_summary.json");
     jfs << std::fixed << std::setprecision(4);
     jfs << "{\n";
+    jfs << "  \"git_commit\": \"" << gitCommit << "\",\n";
     jfs << "  \"scenario\": \"" << scenario << "\",\n";
     jfs << "  \"algo\": \"" << algo << "\",\n";
     jfs << "  \"rng_run\": " << RngSeedManager::GetRun() << ",\n";
@@ -1202,9 +1323,12 @@ main(int argc, char* argv[])
     jfs << "  \"tcp\": {\n";
     jfs << "    \"total_mbps\": " << tcpTotalMbps << ",\n";
     jfs << "    \"down_mbps\": " << tcpDownMbps << ",\n";
-    jfs << "    \"up_mbps\": " << tcpUpMbps << "\n";
+    jfs << "    \"up_mbps\": " << tcpUpMbps << ",\n";
+    jfs << "    \"neighbor_mbps\": " << neighborTcpMbps << "\n";
     jfs << "  },\n";
     jfs << "  \"ampdu\": {\n";
+    jfs << "    \"scope\": \"" << (scenario == "s3" ? "active_voip_ap" : "all_controlled_aps")
+        << "\",\n";
     jfs << "    \"samples\": " << ampduStats.samples << ",\n";
     jfs << "    \"mean_bytes\": " << ampduStats.meanBytes << ",\n";
     jfs << "    \"oscillation_bytes\": " << ampduStats.oscillationBytes << ",\n";
@@ -1219,20 +1343,21 @@ main(int argc, char* argv[])
     jfs << "    \"mean_duration_s\": "
         << (totalChunks > 0 ? (chunkDurSum / static_cast<double>(totalChunks)) : 0.0) << "\n";
     jfs << "  },\n";
+    jfs << "  \"udp_aggregates\": {\n";
+    std::size_t aggIdx = 0;
+    for (const auto& [groupName, s] : aggSummaries)
+    {
+        jfs << "    \"" << groupName << "\": {\n";
+        writeFlowJson(jfs, s);
+        jfs << "    }" << (++aggIdx < aggSummaries.size() ? "," : "") << "\n";
+    }
+    jfs << "  },\n";
     jfs << "  \"udp_flows\": {\n";
     std::size_t flowIdx = 0;
     for (const auto& [label, s] : pktSummaries)
     {
         jfs << "    \"" << label << "\": {\n";
-        jfs << "      \"rx_packets\": " << s.rxPackets << ",\n";
-        jfs << "      \"expected_packets\": " << s.expectedPackets << ",\n";
-        jfs << "      \"loss_rate_pct\": " << s.lossRatePct << ",\n";
-        jfs << "      \"mean_delay_ms\": " << s.meanDelayMs << ",\n";
-        jfs << "      \"p95_delay_ms\": " << s.p95DelayMs << ",\n";
-        jfs << "      \"p99_delay_ms\": " << s.p99DelayMs << ",\n";
-        jfs << "      \"jitter_ms\": " << s.jitterMs << ",\n";
-        jfs << "      \"over_4ms_pct\": " << s.over4msPct << ",\n";
-        jfs << "      \"over_30ms_pct\": " << s.over30msPct << "\n";
+        writeFlowJson(jfs, s);
         jfs << "    }" << (++flowIdx < pktSummaries.size() ? "," : "") << "\n";
     }
     jfs << "  }\n";

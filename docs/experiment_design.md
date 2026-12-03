@@ -25,9 +25,9 @@
 | **發射功率** | `TxPowerStart/End` | 一般場景 `16 dBm`；`s3` 漫遊校準為 `8 dBm`（`RxSensitivity = -82 dBm`） |
 | **速率控制** | Station Manager | `IdealWifiManager` |
 | **MAC 佇列** | QoS / `WifiMacQueue` | `QosSupported = true`；`MaxSize = 500p`、`MaxDelay = 500ms` |
-| **Queue Disc** | Traffic Control | `s1`、`s2a`、`s3`、`s4`：預設 `MqQueueDisc (FqCoDel)`；`s2b`：`FifoQueueDisc (1000p)` |
+| **Queue Disc** | Traffic Control | `s1`、`s3`、`s4`：預設 `MqQueueDisc (FqCoDel)`；`s2a` 與 `s2b`：皆用 `FifoQueueDisc (1000p)`（確保兩者僅差 ToS 單一變因） |
 | **控制器** | A-MPDU 範圍與週期 | $L_{\min}=1600\text{ B}$、$L_{\max}=65535\text{ B}$；控制週期 `0.25 s`；延遲預算 `4 ms`；僅調控 `AC_BE | AC_BK` |
-| **傳輸 / 骨幹** | TCP 與有線鏈路 | `TcpCubic`（MSS = 1448 B）；AP ↔ Server P2P `1 Gbps` / `1 ms` |
+| **傳輸 / 骨幹** | TCP 與有線鏈路 | `TcpCubic`（MSS = 1448 B）；AP ↔ Server P2P `1 Gbps` / `1 ms`；UDP CBR 各流加 `0–20 ms` 隨機起始偏移 |
 | **模擬時長** | 暖機與統計區間 | `s1`、`s2a`、`s2b`、`s4`：總長 `45 s`（統計 `5–45 s`）；`s3`：總長 `120 s`（統計 `5–120 s`） |
 | **重複次數** | 隨機種子 | 每組 5 seeds（`RngRun = 1..5`），95% CI 採 Student-$t$ 分佈（$t_{0.975,4} \approx 2.776$） |
 
@@ -50,15 +50,15 @@
 
 ## 四、應變變因與觀察指標
 
-> 控制器輸入為 `FlowMonitor` 每 `0.25 s` 的**區間平均延遲**，評估指標則以 `PacketSink::RxWithSeqTsSize` 記錄 **App 層逐封包延遲**（故 P95 本就會高於 4 ms 預算）；百分位延遲與違規率僅計已接收封包，封包遺失率獨立列出。
+> 控制器輸入為 `FlowMonitor` 每 `0.25 s` 的**區間平均延遲**，評估指標則以 `PacketSink::RxWithSeqTsSize` 記錄 **App 層逐封包延遲**（故 P95 本就會高於 4 ms 預算）；且 VoIP 單向延遲包含 AP ↔ Server 的 **`1 ms` 有線骨幹延遲**（與論文版 `sweet-spot-paper.cc` 一致，實際無線段預算約 `3 ms`）。百分位延遲均由**合併封包**精準計算（上下行分開呈現，僅計已接收封包），封包遺失率獨立列出。
 
 | 應用 / 維度 | 觀察指標 | 量測與定義 |
 | --- | --- | --- |
-| **大檔傳輸 (TCP)** | 總吞吐量、上下行吞吐量（Mbps） | 統計區間接收總位元數 ÷ 統計秒數（扣除暖機） |
-| **語音通話 (VoIP)** | 平均延遲、**P95 延遲**、Jitter、**>4 ms 違規率（%）**、封包遺失率（%） | 逐封包單向延遲；Jitter 為相鄰封包延遲差平均 |
-| **線上遊戲 (UDP)** | 平均延遲、**P99 尾端延遲（ms）**、爆 Ping 比例（`>30 ms` %） | 逐封包單向延遲 |
-| **4K 串流 (Chunk TCP)** | **無卡頓率（%）**、平均區塊下載時間（s） | 每 2.0 s 循序拉取 4 MB 區塊（超時不重疊），統計耗時 $\le 2.0\text{ s}$ 比例 |
-| **控制器行為** | A-MPDU 平均大小、**震盪度（B）**、停留 `minAmpdu` 比例（%）、換手次數（`s3`） | 震盪度為相鄰控制週期調整量之平均絕對差 |
+| **大檔傳輸 (TCP)** | 背景 Bulk TCP 總吞吐量（不含 4K 串流）；`s4` 另記鄰居 TCP 吞吐量（Mbps） | 統計區間接收總位元數 ÷ 統計秒數（扣除暖機） |
+| **語音通話 (VoIP)** | 平均延遲、**上／下行 P95 延遲**、Jitter、**>4 ms 違規率（%）**、封包遺失率（%） | 合併封包逐封包單向延遲；Jitter 為相鄰封包延遲差平均 |
+| **線上遊戲 (UDP)** | 平均延遲、**P99 尾端延遲（ms）**、爆 Ping 比例（`>30 ms` %） | 合併封包逐封包單向延遲 |
+| **4K 串流 (Chunk TCP)** | **無卡頓率（%）**、平均區塊下載時間（s） | 每 2.0 s 循序拉取 4 MB 區塊（超時不重疊，結尾未完成之區塊計為超時），統計耗時 $\le 2.0\text{ s}$ 比例 |
+| **控制器行為** | A-MPDU 平均大小、**震盪度（B）**、停留 `minAmpdu` 比例（%）、換手次數（`s3`） | 震盪度為相鄰控制週期調整量之平均絕對差；`s3` 僅統計當下服務漫遊手機之 AP |
 
 ---
 
@@ -72,7 +72,7 @@
 ### 場景 2（`s2a` / `s2b`）：單一裝置多工 — 邊下載邊通話
 - **拓樸**：1 AP `(0, 0, 1.5)`，2 台靜態 STA 位於 `(±8, 0, 1.0)`。
 - **流量**：每台 STA 同時跑下行滿載 TCP（`AC_BE`）與雙向 VoIP（160 B / 20 ms）。
-  - **`s2a`**：VoIP 設 `AC_VO` + 預設 `FqCoDel`（驗證佇列隔離下的 Sweet Spot）。
+  - **`s2a`**：VoIP 設 `AC_VO` + `FifoQueueDisc`（與 `s2b` 嚴格僅差 ToS 單一變因，驗證 EDCA 佇列隔離效果）。
   - **`s2b`**：VoIP 設 `AC_BE` + `FifoQueueDisc`（貼近原論文無優先權前提，驗證無 QoS 同佇列下的 Bufferbloat 邊界）。
 
 ### 場景 3（`s3`）：辦公室／走廊漫遊 — 雙 AP 換手
@@ -114,6 +114,6 @@
 | **Fig. 3** | 跨場景 Pareto 權衡圖（2×2） | X = VoIP P95 延遲、Y = TCP 吞吐（含十字誤差線），左上角為 Sweet Spot。 |
 | **Fig. 4** | 場景 1 微觀波形圖（2 層堆疊） | 突發 4K 負載下的 VoIP 延遲與 A-MPDU 曲線，對比震盪與平滑度。 |
 | **Fig. 5** | 場景 1 QoE 與消融長條圖（1×3） | VoIP >4 ms 違規率、遊戲 P99，以及「僅控 AP vs. 雙向皆控」消融對比。 |
-| **Fig. 6** | 場景 2 延遲 CDF 圖（1×2） | `s2a`（`AC_VO` + FQ-CoDel）vs. `s2b`（`AC_BE` + FIFO）對數尺度延遲分佈。 |
+| **Fig. 6** | 場景 2 延遲 CDF 圖（1×2） | `s2a`（`AC_VO` + FIFO）vs. `s2b`（`AC_BE` + FIFO）對數尺度延遲分佈。 |
 | **Fig. 7** | 場景 3 換手恢復波形圖 | 以換手時刻 $\Delta t = 0$ 對齊（$[-3, +5]\text{ s}$），比較換手延遲尖峰與恢復時間。 |
 | **Fig. 8** | 場景 4 OBSS 強健性對比圖（1×2） | `s1` vs. `s4` 自家 TCP 吞吐跌幅、VoIP P95 與停留 `minAmpdu` 時間比例。 |

@@ -161,6 +161,64 @@ PacketLatencyRecorder::ComputeSummaries() const
     return out;
 }
 
+std::map<std::string, PacketFlowSummary>
+PacketLatencyRecorder::ComputeGroupedSummaries(
+    const std::map<std::string, std::vector<std::string>>& groups) const
+{
+    std::map<std::string, PacketFlowSummary> out;
+    for (const auto& [groupName, labels] : groups)
+    {
+        PacketFlowSummary s;
+        std::vector<double> pooled;
+        double jitterSum = 0.0;
+        uint64_t jitterSamples = 0;
+        uint64_t over4 = 0;
+        uint64_t over30 = 0;
+        uint64_t expectedTotal = 0;
+
+        for (const auto& label : labels)
+        {
+            auto it = m_flows.find(label);
+            if (it == m_flows.end())
+            {
+                continue;
+            }
+            const FlowData& d = it->second;
+            pooled.insert(pooled.end(), d.delaysMs.begin(), d.delaysMs.end());
+            jitterSum += d.jitterSumMs;
+            jitterSamples += d.jitterSamples;
+            over4 += d.over4ms;
+            over30 += d.over30ms;
+            expectedTotal += d.hasSeq ? (d.maxSeq - d.minSeq + 1) : d.delaysMs.size();
+        }
+
+        s.rxPackets = pooled.size();
+        if (s.rxPackets > 0)
+        {
+            std::sort(pooled.begin(), pooled.end());
+            const double sum = std::accumulate(pooled.begin(), pooled.end(), 0.0);
+            s.meanDelayMs = sum / static_cast<double>(s.rxPackets);
+            s.p95DelayMs = Percentile(pooled, 0.95);
+            s.p99DelayMs = Percentile(pooled, 0.99);
+            if (jitterSamples > 0)
+            {
+                s.jitterMs = jitterSum / static_cast<double>(jitterSamples);
+            }
+            s.over4msPct = 100.0 * static_cast<double>(over4) / static_cast<double>(s.rxPackets);
+            s.over30msPct = 100.0 * static_cast<double>(over30) / static_cast<double>(s.rxPackets);
+            s.expectedPackets = expectedTotal;
+            if (s.expectedPackets > s.rxPackets)
+            {
+                s.lossRatePct = 100.0 *
+                                static_cast<double>(s.expectedPackets - s.rxPackets) /
+                                static_cast<double>(s.expectedPackets);
+            }
+        }
+        out[groupName] = s;
+    }
+    return out;
+}
+
 void
 PacketLatencyRecorder::Flush()
 {
