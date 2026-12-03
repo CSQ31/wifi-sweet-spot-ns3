@@ -12,6 +12,8 @@
 #include <cmath>
 #include <iostream>
 #include <sstream>
+#include <string>
+#include <utility>
 
 using namespace ns3;
 
