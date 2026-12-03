@@ -10,7 +10,7 @@ Writes:
   scratch/wifi-sweet-spot/fig2c_ampdu.png  A-MPDU size of the AP in (c) (not in the paper)
 
 Run from the ns-3 root:
-  scratch/lab/.venv/bin/python scratch/wifi-sweet-spot/plot_fig2.py
+  uv run --project scratch/lab python scratch/wifi-sweet-spot/plot_fig2.py
 """
 from pathlib import Path
 

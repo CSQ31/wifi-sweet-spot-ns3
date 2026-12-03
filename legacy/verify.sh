@@ -7,9 +7,12 @@
 #   fig2   1 AP, 1 VoIP upload + 1 TCP download user (Fig. 2 setup), 30 s
 # Outputs go to scratch/wifi-sweet-spot/verify/{old,new}/<scenario>-<algo>/.
 #
-# Run inside the container, from anywhere:
-#   bash scratch/wifi-sweet-spot/verify.sh
-cd "$(dirname "$0")/../.." || exit 1
+# v199 is not built any more: copy it back to cc/ first (remove it afterwards).
+# Run inside the container, from the ns-3 root:
+#   cp scratch/wifi-sweet-spot/legacy/cc/wifi-central-controlled-aggregation_v199.cc scratch/wifi-sweet-spot/cc/
+#   bash scratch/wifi-sweet-spot/legacy/verify.sh
+#   rm scratch/wifi-sweet-spot/cc/wifi-central-controlled-aggregation_v199.cc
+cd "$(dirname "$0")/../../.." || exit 1
 ROOT=$(pwd)
 OUT=$ROOT/scratch/wifi-sweet-spot/verify
 OLD=wifi-central-controlled-aggregation_v199
