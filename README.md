@@ -145,3 +145,24 @@ path matches nothing.
 
 Note: the PHY/MAC models changed between ns-3.30 and ns-3.48, so the results
 are expected to follow the same trends as the paper, not to be identical.
+
+## Paired four-delay study
+
+The four-delay controller and its matched symmetric linear baseline are retained
+in `cc/sweet-spot-delay-study.cc`, with the parallel runner `run_delay_study.py`.
+This separate executable preserves the original single-AP experiment and its
+packet-deadline, aggregation and decision logs. It is built by the same CMake
+configuration as the modular programs. Its policies are selected with
+`run_delay_study.py --policies linear four-delay`.
+
+See [DELAY_HISTORY_STUDY.md](docs/DELAY_HISTORY_STUDY.md) for build commands,
+parameters, controller rules and output definitions. These controllers are not
+registered in the modular `--algo` factory; the paper and realistic-scenario
+programs retain their existing `noagg`, `always`, `m1` and `m2` choices.
+The original `legacy/cc/` reference programs remain unchanged for regression
+comparison, and `legacy/verify.sh` does not overwrite the delay-study source.
+
+`plot_fig2.py` supports both workflows: without arguments it reads the paper
+experiment under `out/wifi-sweet-spot/exp1/` and writes combined and individual
+panels; `--study-dir <results> --run <RngRun>` plots the completed paired-study
+policies in that results directory.

@@ -144,3 +144,13 @@ python3 scratch/wifi-sweet-spot/plot_realistic.py
 
 注意：ns-3.30 和 ns-3.48 的 PHY/MAC 模型不同，所以結果應該和論文有相同的趨勢，
 但數值不會完全一樣。
+
+## Four-delay 配對實驗
+
+PR #1 的四筆延遲歷史控制器與對稱線性基準保留於獨立程式
+`cc/sweet-spot-delay-study.cc`，以 `run_delay_study.py` 平行執行。
+建置、參數及輸出定義請見 [DELAY_HISTORY_STUDY.md](docs/DELAY_HISTORY_STUDY.md)。
+此程式保留原本單 AP 配對實驗；模組化程式的 `--algo` 選項維持
+`noagg`、`always`、`m1`、`m2`。`legacy/cc/` 原始參考程式保持不變。
+`plot_fig2.py --study-dir <results> --run <RngRun>` 可繪製配對實驗，
+不帶參數時仍產出原論文實驗的合併圖及個別子圖。
